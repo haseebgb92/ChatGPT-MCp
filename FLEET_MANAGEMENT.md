@@ -1,10 +1,12 @@
-# MCP Bridge fleet management (v0.2.18 development)
+# MCP Bridge fleet management (v0.2.18)
 
 The master stores the registry and categorized diagnostics locally. Cloudflare is an optional, outbound-only transport, not a hosted dashboard. The public package is not automatically enrolled.
 
 ## Master setup
 
 1. In your Cloudflare account create a remotely managed named tunnel and configure a hostname in a domain you control. Route only to HTTP `127.0.0.1:39182`. Enable Cloudflare IP geolocation if country estimates are wanted.
+For a DNS-independent setup, create a Workers VPC HTTP service with the named tunnel, host 127.0.0.1, HTTP port 39182. Deploy fleet-worker.mjs to a dedicated Worker with the VPC Service binding FLEET_ORIGIN. The workers.dev HTTPS origin can be used instead of a custom hostname; no nameserver migration is required. The proxy accepts only authenticated-shape POST requests to /fleet/v1/poll and the local master checks individual tokens.
+
 2. On the authorized master PC open Managed devices, choose Master / Cloudflare Tunnel, supply the HTTPS origin and tunnel connector token. The token is encrypted using OS credential storage and passed to the bundled executable via its environment. Do not share the token with agents.
 3. Check the tunnel status. Validate from an external network that unauthenticated requests cannot poll the fleet endpoint. No other local services should be published by this tunnel.
 4. The master PC and MCP Bridge must remain running. The connector is supervised and retries disconnections.

@@ -8,7 +8,7 @@
   function button(text,fn,disabled=false){const b=element('button',text,'outline-btn');b.type='button';b.disabled=disabled;b.addEventListener('click',()=>run(fn));return b;}
   function show(state){
     $('fleetStatus').textContent=state.mode+' · '+state.status;
-    if(!initialized){$('fleetMode').value=state.mode;$('fleetTransport').value=state.cloudflare?'cloudflare':state.directTls?'direct':'loopback';updateFields();initialized=true;}
+    if(!initialized){$('fleetMode').value=state.mode;$('fleetTransport').value=state.cloudflare?'cloudflare':state.directTls?'direct':'loopback';if(state.origin)$('fleetMasterOrigin').value=state.origin;updateFields();initialized=true;}
     $('fleetMasterPanel').hidden=state.mode!=='master';
     if(state.mode!=='master')return;
     $('fleetProvision').hidden=!state.cloudflare;
