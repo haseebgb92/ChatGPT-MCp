@@ -7,6 +7,7 @@ const net = require('node:net');
 const { checkForUpdate, downloadAndVerify, installUpdate } = require('./updater');
 const { bridgeCategory, parseDiagnosticEvents, createReport } = require('./diagnostics');
 const { createPeerNetwork } = require('./peer-network');
+const { createLocalHttpController } = require('./local-http-controller');
 
 const stableUserData = path.join(app.getPath('appData'), 'chatgpt-mcp-bridge');
 app.setPath('userData', stableUserData);
@@ -31,6 +32,10 @@ let peerNetwork = null;
 let tray = null;
 let quitting = false;
 let localProcess = null;
+const windowsLocal = createLocalHttpController({
+  log: message => addLog('local', message),
+  changed: () => broadcastState()
+});
 let browserProcess = null;
 let metaProcess = null;
 let webStarting = null;
@@ -103,6 +108,7 @@ function pidAlive(pid) {
 }
 
 function isLocalRunning() {
+  if (process.platform === 'win32') return windowsLocal.running();
   if (process.platform !== 'linux') return isRunning(localProcess);
   const tunnelPid = readLocalPid();
   const serverPid = readLocalServerPid();
@@ -584,7 +590,7 @@ async function startTunnelImpl(kind) {
 
   let mcpCommand = '';
   if (kind === 'local') {
-    if (process.platform === 'linux') await writeRootsConfig(settings);
+    if (process.platform === 'linux' || process.platform === 'win32') await writeRootsConfig(settings);
     else mcpCommand = await buildLocalCommand(settings);
   } else if (kind === 'browser') {
     mcpCommand = buildBrowserCommand(settings);
@@ -606,6 +612,14 @@ async function startTunnelImpl(kind) {
     FULL_SHELL: settings.fullShell ? 'true' : 'false',
     CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: settings.browserUsageStatistics ? '0' : '1'
   };
+
+  if (kind === 'local' && process.platform === 'win32') {
+    await windowsLocal.start({
+      env, tunnelId, tunnelClient, nodeRuntime: resolveNodeRuntime(),
+      serverPath: path.join(app.getAppPath(), 'bundled', 'local-mcp', 'server.js')
+    });
+    return;
+  }
 
   if (kind === 'local' && process.platform === 'linux') {
     await fsp.mkdir(app.getPath('userData'), { recursive: true });
@@ -725,6 +739,10 @@ async function startTunnelImpl(kind) {
 }
 
 async function stopTunnel(kind) {
+  if (kind === 'local' && process.platform === 'win32') {
+    await windowsLocal.stop();
+    return;
+  }
   if (kind === 'meta') {
     const child = metaProcess;
     if (!isRunning(child)) return;

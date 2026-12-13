@@ -216,6 +216,8 @@ async function readJsonBody(req) {
 }
 
 const httpPort = Number(process.env.LOCAL_MCP_HTTP_PORT || 0);
+const httpToken = process.env.LOCAL_MCP_HTTP_TOKEN;
+const httpPath = httpToken ? '/mcp/' + httpToken : '/mcp';
 
 if (httpPort > 0) {
   const httpServer = http.createServer(async (req, res) => {
@@ -225,7 +227,7 @@ if (httpPort > 0) {
       res.end(JSON.stringify({ ok: true, name: 'local-folder-mcp' }));
       return;
     }
-    if (pathname !== '/mcp') {
+    if (pathname !== httpPath) {
       res.writeHead(404, { 'content-type': 'text/plain' });
       res.end('Not found');
       return;
