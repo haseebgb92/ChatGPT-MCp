@@ -69,3 +69,14 @@ test('direct HTTPS agent: provisioned certificate trust and fleet-wide queue',as
   assert.equal(master.list().find(x=>x.id===b.id).pending.version,'0.2.18');
  }finally{agent?.stop();wrong?.stop();await master?.close();await fs.rm(dir,{recursive:true,force:true});}
 });
+
+test('Cloudflare country is coarse, authenticated, and no address retained',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'fleet-country-'));let master;
+ try{
+  master=await createMaster({file:path.join(dir,'registry.json'),port:0,cloudflare:true});
+  const d=await master.enroll('fixture');
+  const response=await fetch('http://127.0.0.1:'+master.port+'/fleet/v1/poll',{method:'POST',headers:{authorization:'Bearer '+d.token,'content-type':'application/json','cf-ipcountry':'PK','cf-connecting-ip':'192.0.2.11'},body:JSON.stringify({snapshot:{version:'0.2.17'}})});
+  assert.equal(response.status,200);assert.equal(master.list()[0].country,'PK');
+  assert.equal((await fs.readFile(path.join(dir,'registry.json'),'utf8')).includes('192.0.2.11'),false);
+ }finally{await master?.close();await fs.rm(dir,{recursive:true,force:true});}
+});

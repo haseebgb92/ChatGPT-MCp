@@ -85,6 +85,9 @@ jobs:
           go build -o ../vendor/tunnel-client/tunnel-client.exe ./cmd/client
           Pop-Location
 
+      - name: Bundle checksum-verified Cloudflare connector
+        run: node scripts/bundle-cloudflared.js ${{ matrix.target }}
+
       - name: Verify JavaScript
         run: npm run check
 

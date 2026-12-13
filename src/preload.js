@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('bridge', {
   fleetState: () => ipcRenderer.invoke('fleet:state'),
   fleetConfigure: input => ipcRenderer.invoke('fleet:configure',input),
   fleetEnroll: name => ipcRenderer.invoke('fleet:enroll',name),
+  fleetProvision: name => ipcRenderer.invoke('fleet:provision',name),
+  fleetImport: () => ipcRenderer.invoke('fleet:import'),
   fleetRevoke: id => ipcRenderer.invoke('fleet:revoke',id),
   fleetQueue: (id,version,action) => ipcRenderer.invoke('fleet:queue',id,version,action),
   fleetLatest: (id,action) => ipcRenderer.invoke('fleet:latest',id,action),

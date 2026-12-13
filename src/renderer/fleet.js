@@ -4,14 +4,20 @@
   let busy=false, initialized=false, visible=false;
   function message(text){$('fleetMessage').textContent=text;}
   function element(tag, text, cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;}
-  function updateFields(){const agent=$('fleetMode').value==='agent',master=$('fleetMode').value==='master',tls=master&&$('fleetTransport').value==='direct';$('fleetAgentFields').hidden=!agent;$('fleetMasterFields').hidden=!master;$('fleetTlsFields').hidden=!tls;$('fleetOrigin').required=agent;$('fleetToken').required=agent;$('fleetCert').required=tls;$('fleetKey').required=tls;}
+  function updateFields(){const agent=$('fleetMode').value==='agent',master=$('fleetMode').value==='master',tls=master&&$('fleetTransport').value==='direct',cf=master&&$('fleetTransport').value==='cloudflare';$('fleetCloudflareFields').hidden=!cf;$('fleetMasterOrigin').required=cf;$('fleetTunnelToken').required=cf;$('fleetAgentFields').hidden=!agent;$('fleetMasterFields').hidden=!master;$('fleetTlsFields').hidden=!tls;$('fleetOrigin').required=agent;$('fleetToken').required=agent;$('fleetCert').required=tls;$('fleetKey').required=tls;}
   function button(text,fn,disabled=false){const b=element('button',text,'outline-btn');b.type='button';b.disabled=disabled;b.addEventListener('click',()=>run(fn));return b;}
   function show(state){
     $('fleetStatus').textContent=state.mode+' · '+state.status;
-    if(!initialized){$('fleetMode').value=state.mode;$('fleetTransport').value=state.directTls?'direct':'loopback';updateFields();initialized=true;}
+    if(!initialized){$('fleetMode').value=state.mode;$('fleetTransport').value=state.cloudflare?'cloudflare':state.directTls?'direct':'loopback';updateFields();initialized=true;}
     $('fleetMasterPanel').hidden=state.mode!=='master';
     if(state.mode!=='master')return;
-    $('fleetListener').textContent=state.directTls?'Direct HTTPS listener on port '+state.port+'. A reachable route and trusted certificate are required.':'Local listener: 127.0.0.1:'+state.port+'. Remote devices require a trusted HTTPS route to this machine.';
+    $('fleetProvision').hidden=!state.cloudflare;
+    $('fleetListener').textContent=state.cloudflare?'Cloudflare · '+state.status+' · '+state.origin:state.directTls?'Direct HTTPS listener on port '+state.port+'. A reachable route and trusted certificate are required.':'Local listener: 127.0.0.1:'+state.port+'. Remote devices require a trusted HTTPS route to this machine.';
+    const registered=state.devices.filter(d=>!d.revoked);
+    const installed=registered.filter(d=>d.lastSeen);
+    const countries=Object.create(null);for(const d of installed){const key=d.country||'Unknown';countries[key]=(countries[key]||0)+1;}
+    $('fleetCounts').textContent=installed.length+' reporting installations · '+installed.filter(d=>d.online).length+' online · '+(registered.length-installed.length)+' awaiting first connection';
+    $('fleetCountries').textContent='Approximate country: '+(Object.entries(countries).map(([k,v])=>k+': '+v).join(' · ')||'No reports yet');
     const area=$('fleetDevices');
     const open=new Set([...area.querySelectorAll('details[open]')].map(n=>n.dataset.device));
     area.replaceChildren();
@@ -19,7 +25,7 @@
     for(const d of state.devices){
       const item=element('article',null,'card');
       item.append(element('h3',d.name));
-      item.append(element('p',(d.revoked?'Revoked':d.online?'Online':'Offline')+' · '+(d.snapshot?.platform||'Not reported')+' · '+(d.snapshot?.version||'Unknown version'),'soft-note'));
+      item.append(element('p',(d.revoked?'Revoked':d.online?'Online':'Offline')+' · '+(d.snapshot?.platform||'Not reported')+' · '+(d.snapshot?.version||'Unknown version')+(d.country?' · '+d.country:''),'soft-note'));
       if(d.lastSeen)item.append(element('p','Last seen: '+new Date(d.lastSeen).toLocaleString(),'soft-note'));
       if(d.snapshot)item.append(element('p',Object.entries(d.snapshot.services).map(([k,v])=>k+': '+(v?'running':'stopped')).join(' · ')));
       if(d.pending)item.append(element('p','Queued: '+d.pending.action+' '+d.pending.version,'soft-note'));
@@ -51,10 +57,12 @@
     const mode=$('fleetMode').value;
     if(mode==='agent'&&!window.confirm('Allow this master to receive categorized diagnostics and request updates under the selected policy?')){message('Cancelled.');return;}
     if(mode==='master'&&$('fleetTransport').value==='direct'&&!window.confirm('Enable an authenticated HTTPS listener on this computer? Only enroll trusted devices.')){message('Cancelled.');return;}
-    const input={mode,transport:$('fleetTransport').value,certPath:$('fleetCert').value.trim(),keyPath:$('fleetKey').value.trim(),origin:$('fleetOrigin').value.trim(),caPath:$('fleetCa').value.trim(),token:$('fleetToken').value.trim(),policy:$('fleetPolicy').value};
-    try{await window.bridge.fleetConfigure(input);message('Fleet mode saved.');}finally{$('fleetToken').value='';}
+    const input={mode,transport:$('fleetTransport').value,masterOrigin:$('fleetMasterOrigin').value.trim(),tunnelToken:$('fleetTunnelToken').value.trim(),certPath:$('fleetCert').value.trim(),keyPath:$('fleetKey').value.trim(),origin:$('fleetOrigin').value.trim(),caPath:$('fleetCa').value.trim(),token:$('fleetToken').value.trim(),policy:$('fleetPolicy').value};
+    try{await window.bridge.fleetConfigure(input);message('Fleet mode saved.');}finally{$('fleetToken').value='';$('fleetTunnelToken').value='';}
   });});
   $('fleetEnrollForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{await window.bridge.fleetEnroll($('fleetDeviceName').value.trim());$('fleetDeviceName').value='';message('Private enrollment token copied. Share it only with the named device owner.');});});
+  $('fleetImport').addEventListener('click',()=>run(async()=>{const r=await window.bridge.fleetImport();if(!r.canceled){initialized=false;message('Company enrollment imported.');}}));
+  $('fleetProvision').addEventListener('click',()=>run(async()=>{const r=await window.bridge.fleetProvision($('fleetDeviceName').value.trim());if(!r.canceled){$('fleetDeviceName').value='';message('Enrollment file saved. Share privately with the authorized device administrator.');}}));
   $('fleetRefresh').addEventListener('click',()=>run(async()=>{message('Refreshed.');}));
   $('fleetCheckAll').addEventListener('click',()=>run(()=>latest('all','check')));
   $('fleetDownloadAll').addEventListener('click',()=>run(()=>latest('all','download')));

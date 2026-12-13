@@ -70,7 +70,7 @@ function reply(res,status,data) {
   res.writeHead(status,{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'});
   res.end(JSON.stringify(data));
 }
-async function createMaster({file,port=39182,tls=null}) {
+async function createMaster({file,port=39182,tls=null,cloudflare=false}) {
   let db={devices:[]};
   try { db=JSON.parse(await fs.readFile(file,'utf8')); if (!Array.isArray(db.devices)) throw Error('Invalid registry'); }
   catch(e){if(e.code!=='ENOENT')throw e;}
@@ -89,6 +89,8 @@ async function createMaster({file,port=39182,tls=null}) {
         const d=next.devices.find(d=>!d.revoked&&eq(d.digest,digest));
         if(!d)return null;
         d.lastSeen=now();d.snapshot=safeSnapshot(input.snapshot);
+        // Cloudflare geolocation is approximate and used only on the loopback proxy route.
+        if(cloudflare){const country=req.headers['cf-ipcountry'];d.country=typeof country==='string'&&/^[A-Z]{2}$/.test(country)&&!['XX','T1'].includes(country)?country:null;}
         if(d.pending && input.ack?.id===d.pending.id && states.has(input.ack.state)){
           d.history.push({id:d.pending.id,version:d.pending.version,state:input.ack.state,at:now()});
           d.history=d.history.slice(-30);d.pending=null;
@@ -112,7 +114,7 @@ async function createMaster({file,port=39182,tls=null}) {
     async enroll(name){
       if(typeof name!=='string'||!name.trim()||name.trim().length>60)throw Error('Device name must be 1–60 characters.');
       const token=secret(),id=randomUUID();
-      await transaction(next=>{if(next.devices.length>=100)throw Error('Device limit reached');next.devices.push({id,name:name.trim(),digest:hash(token),createdAt:now(),lastSeen:null,snapshot:null,revoked:false,pending:null,history:[]});});
+      await transaction(next=>{if(next.devices.length>=100)throw Error('Device limit reached');next.devices.push({id,name:name.trim(),digest:hash(token),createdAt:now(),lastSeen:null,country:null,snapshot:null,revoked:false,pending:null,history:[]});});
       return {id,token};
     },
     async revoke(id){return transaction(next=>{const d=next.devices.find(d=>d.id===id);if(!d)throw Error('Unknown device');d.revoked=true;d.pending=null;return true;});},

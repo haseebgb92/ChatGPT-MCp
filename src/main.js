@@ -9,6 +9,7 @@ const { bridgeCategory, parseDiagnosticEvents, createReport } = require('./diagn
 const { createPeerNetwork } = require('./peer-network');
 const { createLocalHttpController } = require('./local-http-controller');
 const { createMaster, createAgent, endpoint, saveAtomic, certificateTrust } = require('./fleet');
+const { createCloudflareTunnel } = require('./cloudflare-tunnel');
 
 const stableUserData = path.join(app.getPath('appData'), 'chatgpt-mcp-bridge');
 app.setPath('userData', stableUserData);
@@ -371,6 +372,7 @@ async function performUpdateInstall() {
 // Fleet is explicitly enabled on each PC. No public administration API, remote shell or silent installation.
 let fleetMaster = null, fleetAgent = null, fleetMode = 'off', fleetStatus = 'disabled';
 let fleetConfigQueue = Promise.resolve();
+let fleetCloudflare = null, fleetOrigin = null;
 const fleetFile = name => path.join(app.getPath('userData'), 'fleet-' + name + '.json');
 async function readFleet(name, fallback) {
   try { return JSON.parse(await fsp.readFile(fleetFile(name), 'utf8')); }
@@ -394,6 +396,8 @@ async function fleetUpdate(command) {
   return downloaded.status === 'ready' ? 'ready' : 'failed';
 }
 async function stopFleet() {
+  if(fleetCloudflare)await fleetCloudflare.stop();
+  fleetCloudflare=null;fleetOrigin=null;
   fleetAgent?.stop(); fleetAgent = null;
   if (fleetMaster) await fleetMaster.close();
   fleetMaster = null; fleetMode = 'off'; fleetStatus = 'disabled';
@@ -402,8 +406,19 @@ async function activateFleet(config) {
   await stopFleet();
   if (config.mode === 'master') {
     const tls=config.transport==='direct' ? {cert:await fsp.readFile(config.certPath),key:await fsp.readFile(config.keyPath)} : null;
-    fleetMaster = await createMaster({file:fleetFile('registry'),port:39182,tls});
+    fleetMaster = await createMaster({file:fleetFile('registry'),port:39182,tls,cloudflare:config.transport==='cloudflare'});
     fleetMode = 'master'; fleetStatus = 'listening';
+    try {
+      if(config.transport==='cloudflare'){
+        const executable=path.join(app.isPackaged?process.resourcesPath:path.join(app.getAppPath(),'vendor'),'cloudflared',process.platform==='win32'?'cloudflared.exe':'cloudflared');
+        await fsp.access(executable);
+        if(!safeStorage.isEncryptionAvailable() || (process.platform==='linux'&&safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('OS credential encryption unavailable.');
+        const token=safeStorage.decryptString(Buffer.from(config.encryptedTunnelToken,'base64'));
+        fleetOrigin=endpoint(config.origin);
+        fleetCloudflare=createCloudflareTunnel({executable,token,onStatus:status=>{fleetStatus=status;}});
+        fleetCloudflare.start();
+      }
+    }catch(e){await stopFleet();throw e;}
   } else if (config.mode === 'agent') {
     if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) throw Error('OS credential encryption is unavailable.');
     const token = safeStorage.decryptString(Buffer.from(config.encryptedToken,'base64'));
@@ -412,15 +427,20 @@ async function activateFleet(config) {
     fleetMode = 'agent'; fleetStatus = 'connecting'; fleetAgent.start();
   }
 }
-function fleetState() { return {mode:fleetMode,status:fleetStatus,port:fleetMaster?.port || null,directTls:fleetMaster?.directTls||false,devices:fleetMaster?.list() || []}; }
+function fleetState() { return {mode:fleetMode,status:fleetStatus,port:fleetMaster?.port || null,directTls:fleetMaster?.directTls||false,cloudflare:Boolean(fleetCloudflare),origin:fleetOrigin,devices:fleetMaster?.list() || []}; }
 ipcMain.handle('fleet:state', () => fleetState());
 ipcMain.handle('fleet:configure', (_e, input) => {
   const work = fleetConfigQueue.then(async()=>{
     if (!['off','master','agent'].includes(input?.mode)) throw Error('Invalid fleet mode.');
     let config={mode:input.mode};
     if(input.mode==='master'){
-      if(!['loopback','direct'].includes(input.transport))throw Error('Invalid master transport.');
+      if(!['loopback','direct','cloudflare'].includes(input.transport))throw Error('Invalid master transport.');
       config={mode:'master',transport:input.transport};
+      if(input.transport==='cloudflare'){
+        if(!safeStorage.isEncryptionAvailable() || (process.platform==='linux'&&safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('OS credential encryption unavailable.');
+        if(typeof input.tunnelToken!=='string'||!/^[-_A-Za-z0-9+/=]{20,4096}$/.test(input.tunnelToken))throw Error('Invalid Cloudflare tunnel token.');
+        config.origin=endpoint(input.masterOrigin);config.encryptedTunnelToken=safeStorage.encryptString(input.tunnelToken).toString('base64');
+      }
       if(input.transport==='direct'){
         if(!path.isAbsolute(input.certPath||'')||!path.isAbsolute(input.keyPath||''))throw Error('Provide absolute TLS certificate and key paths.');
         config.certPath=input.certPath;config.keyPath=input.keyPath;
@@ -449,6 +469,34 @@ ipcMain.handle('fleet:enroll', async (_e,name)=>{
   const enrolled=await fleetMaster.enroll(name);
   clipboard.writeText(enrolled.token);
   return {id:enrolled.id,copied:true};
+});
+// Administrator provisions each authorized company PC separately. The public installer carries no shared secret.
+ipcMain.handle('fleet:provision',async(_e,name)=>{
+  if(!fleetMaster||!fleetOrigin)throw Error('Configure Cloudflare master mode first.');
+  const result=await dialog.showSaveDialog(win,{title:'Save private managed-device enrollment',defaultPath:'fleet-enrollment.json',filters:[{name:'Enrollment JSON',extensions:['json']}]});
+  if(result.canceled||!result.filePath)return {canceled:true};
+  const enrolled=await fleetMaster.enroll(name);
+  try{
+    await fsp.writeFile(result.filePath,JSON.stringify({schema:1,origin:fleetOrigin,token:enrolled.token,policy:'download'},null,2),{mode:0o600,flag:'wx'});
+  }catch(e){await fleetMaster.revoke(enrolled.id);throw e;}
+  return {id:enrolled.id,saved:true};
+});
+async function provisionFleetFromFile(file){
+  if(!path.isAbsolute(file))throw Error('Enrollment path must be absolute.');
+  const stat=await fsp.stat(file);if(!stat.isFile()||stat.size>16384)throw Error('Invalid enrollment file.');
+  const data=JSON.parse(await fsp.readFile(file,'utf8'));
+  if(data.schema!==1||!/^([a-f0-9]{64})$/.test(data.token||'')||data.policy!=='download')throw Error('Invalid enrollment file.');
+  if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('OS credential encryption unavailable.');
+  if((await readFleet('config',{mode:'off'})).mode!=='off')throw Error('Disable existing fleet configuration before provisioning.');
+  const config={mode:'agent',origin:endpoint(data.origin),policy:'download',encryptedToken:safeStorage.encryptString(data.token).toString('base64')};
+  await saveAtomic(fleetFile('config'),config);
+  try{await activateFleet(config);}catch(e){await saveAtomic(fleetFile('config'),{mode:'off'});throw e;}
+  // Leave the admin-provided source file intact; administrator securely removes it after successful enrollment.
+}
+ipcMain.handle('fleet:import',async()=>{
+  const result=await dialog.showOpenDialog(win,{title:'Import authorized company enrollment',properties:['openFile'],filters:[{name:'Enrollment JSON',extensions:['json']}]});
+  if(result.canceled||!result.filePaths[0])return {canceled:true};
+  await provisionFleetFromFile(result.filePaths[0]);return fleetState();
 });
 ipcMain.handle('fleet:revoke', async (_e,id)=>{
   if (!fleetMaster) throw Error('Enable Master mode first.');
@@ -1158,7 +1206,11 @@ app.whenReady().then(async () => {
     startTunnel('meta').catch(e => addLog('meta', e.message));
   }
   scheduleUpdateChecks();
-  try { await activateFleet(await readFleet('config',{mode:'off'})); } catch(e) { addLog('app','Fleet startup failed'); }
+  try {
+    const provision=process.argv.find(arg=>arg.startsWith('--fleet-enroll='));
+    if(provision&&(await readFleet('config',{mode:'off'})).mode==='off')await provisionFleetFromFile(provision.slice('--fleet-enroll='.length));
+    else await activateFleet(await readFleet('config',{mode:'off'}));
+  } catch(e) { addLog('app','Fleet startup failed'); }
 });
 
 app.on('window-all-closed', () => {});

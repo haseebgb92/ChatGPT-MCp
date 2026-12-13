@@ -10,7 +10,8 @@ if (!['win','linux'].includes(platform)) {
 const suffix = platform === 'win' ? '.exe' : '';
 const items = [
   { path: 'vendor/tunnel-client/tunnel-client' + suffix, min: 1024 * 1024 },
-  { path: 'vendor/node-runtime/node' + suffix, min: 1024 * 1024 }
+  { path: 'vendor/node-runtime/node' + suffix, min: 1024 * 1024 },
+  { path: 'vendor/cloudflared/cloudflared' + suffix, min: 1024 * 1024 }
 ];
 for (const entry of items) {
   const file = path.resolve(__dirname, '..', entry.path);
