@@ -8,6 +8,7 @@ const { checkForUpdate, downloadAndVerify, installUpdate } = require('./updater'
 const { bridgeCategory, parseDiagnosticEvents, createReport } = require('./diagnostics');
 const { createPeerNetwork } = require('./peer-network');
 const { createLocalHttpController } = require('./local-http-controller');
+const { createMaster, createAgent, endpoint, saveAtomic, certificateTrust } = require('./fleet');
 
 const stableUserData = path.join(app.getPath('appData'), 'chatgpt-mcp-bridge');
 app.setPath('userData', stableUserData);
@@ -366,6 +367,104 @@ async function performUpdateInstall() {
     throw error;
   }
 }
+
+// Fleet is explicitly enabled on each PC. No public administration API, remote shell or silent installation.
+let fleetMaster = null, fleetAgent = null, fleetMode = 'off', fleetStatus = 'disabled';
+let fleetConfigQueue = Promise.resolve();
+const fleetFile = name => path.join(app.getPath('userData'), 'fleet-' + name + '.json');
+async function readFleet(name, fallback) {
+  try { return JSON.parse(await fsp.readFile(fleetFile(name), 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }
+}
+async function fleetSnapshot() {
+  return { version: app.getVersion(), platform: process.platform,
+    services: { local: isLocalRunning(), browser: isRunning(browserProcess), meta: isRunning(metaProcess) },
+    events: await readDiagnosticHistory(bridgeDiagnosticFile()), metaEvents: await readDiagnosticHistory(metaDiagnosticFile()) };
+}
+async function fleetUpdate(command) {
+  if (app.getVersion() === command.version) return 'no-update';
+  if (['checking','downloading','installing'].includes(updateState.status)) return 'failed';
+  if (updateState.status === 'ready' && updateState.latestVersion === command.version && updateState.downloadedInstaller) return 'ready';
+  const state = await performUpdateCheck({ silent: true });
+  if (state.status === 'error') return 'failed';
+  if (!state.available) return 'no-update';
+  if (state.latestVersion !== command.version) return 'version-mismatch';
+  if (command.action === 'check') return 'checked';
+  const downloaded = await performUpdateDownload();
+  return downloaded.status === 'ready' ? 'ready' : 'failed';
+}
+async function stopFleet() {
+  fleetAgent?.stop(); fleetAgent = null;
+  if (fleetMaster) await fleetMaster.close();
+  fleetMaster = null; fleetMode = 'off'; fleetStatus = 'disabled';
+}
+async function activateFleet(config) {
+  await stopFleet();
+  if (config.mode === 'master') {
+    const tls=config.transport==='direct' ? {cert:await fsp.readFile(config.certPath),key:await fsp.readFile(config.keyPath)} : null;
+    fleetMaster = await createMaster({file:fleetFile('registry'),port:39182,tls});
+    fleetMode = 'master'; fleetStatus = 'listening';
+  } else if (config.mode === 'agent') {
+    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) throw Error('OS credential encryption is unavailable.');
+    const token = safeStorage.decryptString(Buffer.from(config.encryptedToken,'base64'));
+    fleetAgent = createAgent({origin:config.origin,token,policy:config.policy,certificate:config.certificate||null,snapshot:fleetSnapshot,handleUpdate:fleetUpdate,
+      loadAck:()=>readFleet('ack',null),saveAck:ack=>saveAtomic(fleetFile('ack'),ack),onStatus:status=>{fleetStatus=status;}});
+    fleetMode = 'agent'; fleetStatus = 'connecting'; fleetAgent.start();
+  }
+}
+function fleetState() { return {mode:fleetMode,status:fleetStatus,port:fleetMaster?.port || null,directTls:fleetMaster?.directTls||false,devices:fleetMaster?.list() || []}; }
+ipcMain.handle('fleet:state', () => fleetState());
+ipcMain.handle('fleet:configure', (_e, input) => {
+  const work = fleetConfigQueue.then(async()=>{
+    if (!['off','master','agent'].includes(input?.mode)) throw Error('Invalid fleet mode.');
+    let config={mode:input.mode};
+    if(input.mode==='master'){
+      if(!['loopback','direct'].includes(input.transport))throw Error('Invalid master transport.');
+      config={mode:'master',transport:input.transport};
+      if(input.transport==='direct'){
+        if(!path.isAbsolute(input.certPath||'')||!path.isAbsolute(input.keyPath||''))throw Error('Provide absolute TLS certificate and key paths.');
+        config.certPath=input.certPath;config.keyPath=input.keyPath;
+      }
+    }
+    if (input.mode==='agent') {
+      if (!/^[a-f0-9]{64}$/.test(input.token||'') || !['notify','download'].includes(input.policy)) throw Error('Invalid device token or policy.');
+      if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) throw Error('OS credential encryption is unavailable.');
+      config={mode:'agent',origin:endpoint(input.origin),policy:input.policy,encryptedToken:safeStorage.encryptString(input.token).toString('base64')};
+      if(input.caPath){
+        if(!path.isAbsolute(input.caPath))throw Error('Provide the absolute path to the public certificate.');
+        const stat=await fsp.stat(input.caPath);if(stat.size>65536)throw Error('Certificate file too large.');
+        config.certificate=certificateTrust(await fsp.readFile(input.caPath,'utf8')).pem;
+      }
+    }
+    await stopFleet();
+    await fsp.rm(fleetFile('ack'),{force:true});
+    await activateFleet(config);
+    try {await saveAtomic(fleetFile('config'),config);} catch(e){await stopFleet();throw e;}
+    return fleetState();
+  });
+  fleetConfigQueue=work.catch(()=>{});return work;
+});
+ipcMain.handle('fleet:enroll', async (_e,name)=>{
+  if (!fleetMaster) throw Error('Enable Master mode first.');
+  const enrolled=await fleetMaster.enroll(name);
+  clipboard.writeText(enrolled.token);
+  return {id:enrolled.id,copied:true};
+});
+ipcMain.handle('fleet:revoke', async (_e,id)=>{
+  if (!fleetMaster) throw Error('Enable Master mode first.');
+  await fleetMaster.revoke(id);return fleetState();
+});
+ipcMain.handle('fleet:latest',async (_e,id,action)=>{
+  if(!fleetMaster)throw Error('Enable Master mode first.');
+  const release=await checkForUpdate(app.getVersion(),process.platform,process.arch);
+  if(!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(release.latestVersion))throw Error('No valid stable release found.');
+  if(id==='all')return fleetMaster.queueAll(release.latestVersion,action);
+  await fleetMaster.queue(id,release.latestVersion,action);return {queued:1,skipped:0};
+});
+ipcMain.handle('fleet:queue', async (_e,id,target,action)=>{
+  if (!fleetMaster) throw Error('Enable Master mode first.');
+  await fleetMaster.queue(id,target,action);return fleetState();
+});
 
 function scheduleUpdateChecks() {
   if (updateInitialTimer) {
@@ -1059,6 +1158,7 @@ app.whenReady().then(async () => {
     startTunnel('meta').catch(e => addLog('meta', e.message));
   }
   scheduleUpdateChecks();
+  try { await activateFleet(await readFleet('config',{mode:'off'})); } catch(e) { addLog('app','Fleet startup failed'); }
 });
 
 app.on('window-all-closed', () => {});
@@ -1074,6 +1174,7 @@ app.on('before-quit', event => {
       if (process.platform !== 'linux') await stopTunnel('local');
       await stopTunnel('browser');
       await stopTunnel('meta');
+      await stopFleet();
       await peerNetwork?.shutdown();
     } catch (error) {
       addLog('app', `Shutdown cleanup error: ${error.message}`);

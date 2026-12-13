@@ -2,6 +2,12 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bridge', {
   getState: () => ipcRenderer.invoke('state:get'),
+  fleetState: () => ipcRenderer.invoke('fleet:state'),
+  fleetConfigure: input => ipcRenderer.invoke('fleet:configure',input),
+  fleetEnroll: name => ipcRenderer.invoke('fleet:enroll',name),
+  fleetRevoke: id => ipcRenderer.invoke('fleet:revoke',id),
+  fleetQueue: (id,version,action) => ipcRenderer.invoke('fleet:queue',id,version,action),
+  fleetLatest: (id,action) => ipcRenderer.invoke('fleet:latest',id,action),
   peerList: () => ipcRenderer.invoke('peer:list'),
   peerInvite: () => ipcRenderer.invoke('peer:invite'),
   peerAdd: (name, invite) => ipcRenderer.invoke('peer:add', name, invite),

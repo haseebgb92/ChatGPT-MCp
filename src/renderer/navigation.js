@@ -9,6 +9,7 @@
     folders:    { kicker:'ACCESS MANAGEMENT', title:'Local folders', subtitle:'Choose which folders and mounted drives your Local MCP connection can reach.' },
     browser:    { kicker:'CHROME INTEGRATION', title:'Browser', subtitle:'Control how ChatGPT interacts with your Chrome session.' },
     peers:      { kicker:'PRIVATE TEAM NETWORK', title:'Team peers', subtitle:'Connect trusted computers, exchange messages and share screens through Tailscale.' },
+    fleet:      { kicker:'FLEET MANAGEMENT', title:'Managed devices', subtitle:'Monitor enrolled bridges and distribute verified updates.' },
     activity:   { kicker:'RUNTIME INSIGHTS', title:'Activity & diagnostics', subtitle:'Review recent events, investigate problems and prepare sanitized support reports.' },
     settings:   { kicker:'CONFIGURATION', title:'Settings', subtitle:'Secure credentials, permissions, startup behavior and app updates.' }
   };
