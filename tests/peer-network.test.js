@@ -37,7 +37,9 @@ test('private config saved with restricted permissions; screen and control off b
     const configFile = path.join(dir, 'peer-network.json');
     const c = JSON.parse(await fs.readFile(configFile, 'utf8'));
     assert.match(c.token, /^[a-f0-9]{64}$/);
-    assert.equal((await fs.stat(configFile)).mode & 0o777, 0o600);
+    // Windows reports synthetic POSIX mode bits; access is governed by inherited NTFS ACLs.
+    // Keep the strict mode assertion on POSIX, without claiming it verifies Windows ACLs.
+    if (process.platform !== 'win32') assert.equal((await fs.stat(configFile)).mode & 0o777, 0o600);
     if (status.running) {
       await net.invite();
       assert.match(copied[0], /^mcppeer:\/\/100\./);
