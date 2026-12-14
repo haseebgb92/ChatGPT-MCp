@@ -7,7 +7,8 @@ const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 
 const REPO = 'haseebgb92/ChatGPT-MCp';
-const API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const RELEASE_ORIGIN = 'https://github.com';
+const LATEST = `${RELEASE_ORIGIN}/${REPO}/releases/latest`;
 const USER_AGENT = 'MCP-Bridge-Updater';
 
 function parseVersion(input) {
@@ -73,50 +74,48 @@ function requestBuffer(url, redirects = 0) {
   });
 }
 
-async function fetchJson(url) {
-  const buf = await requestBuffer(url);
-  return JSON.parse(buf.toString('utf8'));
+// The public release redirect does not consume GitHub REST API quota.
+function latestReleaseLocation() {
+  return new Promise((resolve, reject) => {
+    const req = https.get(LATEST, {headers:{'User-Agent':USER_AGENT,'Accept':'text/html'}}, res => {
+      res.resume();
+      if (![301,302,303,307,308].includes(res.statusCode) || !res.headers.location) {
+        reject(new Error('Release discovery returned HTTP '+res.statusCode+'. Use the official releases page if this persists.'));
+        return;
+      }
+      resolve(res.headers.location);
+    });
+    req.setTimeout(15000,()=>req.destroy(new Error('Release discovery timed out.')));
+    req.on('error',reject);
+  });
 }
-
-function targetPattern(platform, arch) {
-  const a = arch === 'x64' ? '(x64|amd64)' : arch === 'arm64' ? '(arm64|aarch64)' : arch;
-  if (platform === 'win32') return new RegExp(`MCP-Bridge-.*-win-${a}\\.exe$`, 'i');
-  if (platform === 'linux') return new RegExp(`MCP-Bridge-.*-linux-${a}\\.deb$`, 'i');
-  return null;
+function parseReleaseLocation(location) {
+  const u = new URL(location, LATEST);
+  const prefix = '/'+REPO+'/releases/tag/';
+  if (u.origin !== RELEASE_ORIGIN || !u.pathname.startsWith(prefix) || u.search || u.hash || u.username || u.password)
+    throw new Error('Unexpected release redirect.');
+  const tag=u.pathname.slice(prefix.length);
+  if (!/^v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(tag)) throw new Error('Invalid stable release tag.');
+  return {tag,version:tag.slice(1),htmlUrl:u.href};
 }
-
-function selectAsset(release, platform, arch) {
-  const pattern = targetPattern(platform, arch);
-  if (!pattern) return null;
-  return (release.assets || []).find(asset => pattern.test(asset.name));
+function releaseAsset(tag, platform, arch) {
+  if (arch !== 'x64') return null;
+  const suffix = platform==='win32'?'win-x64.exe':platform==='linux'?'linux-amd64.deb':null;
+  if (!suffix) return null;
+  const name='MCP-Bridge-'+tag.slice(1)+'-'+suffix;
+  return {name,size:0,url:RELEASE_ORIGIN+'/'+REPO+'/releases/download/'+tag+'/'+name};
 }
-
-async function checkForUpdate(currentVersion, platform, arch) {
-  const release = await fetchJson(API);
-  const latestVersion = String(release.tag_name || '').replace(/^v/i, '');
-  const asset = selectAsset(release, platform, arch);
-  const checksumAsset = asset
-    ? (release.assets || []).find(a => a.name === `${asset.name}.sha256`)
-    : null;
-
-  return {
-    currentVersion,
-    latestVersion,
-    available: Boolean(latestVersion && compareVersions(latestVersion, currentVersion) > 0),
-    releaseName: release.name || release.tag_name || `v${latestVersion}`,
-    notes: release.body || '',
-    publishedAt: release.published_at || null,
-    htmlUrl: release.html_url || null,
-    asset: asset ? {
-      name: asset.name,
-      size: Number(asset.size || 0),
-      url: asset.browser_download_url
-    } : null,
-    checksumAsset: checksumAsset ? {
-      name: checksumAsset.name,
-      url: checksumAsset.browser_download_url
-    } : null
-  };
+async function checkForUpdate(currentVersion, platform, arch, {discover=latestReleaseLocation, readChecksum=requestBuffer}={}) {
+  const release=parseReleaseLocation(await discover());
+  const available=compareVersions(release.version,currentVersion)>0;
+  const asset=releaseAsset(release.tag,platform,arch);
+  const checksumAsset=asset?{name:asset.name+'.sha256',url:asset.url+'.sha256'}:null;
+  if (available && checksumAsset) {
+    const checksum=(await readChecksum(checksumAsset.url)).toString('utf8').trim().split(/\s+/)[0];
+    if (!/^[a-f0-9]{64}$/i.test(checksum||'')) throw new Error('Release checksum is missing or invalid.');
+  }
+  return {currentVersion,latestVersion:release.version,available,releaseName:release.tag,
+    notes:'See the official release page for release notes.',publishedAt:null,htmlUrl:release.htmlUrl,asset,checksumAsset};
 }
 
 async function sha256File(filePath) {

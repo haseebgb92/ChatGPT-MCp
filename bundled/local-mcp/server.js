@@ -8,7 +8,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { loadConfig } from './config.js';
 import { resolveInside } from './security.js';
-import { installPeerTools } from './peer-tools.js';
+const installPeerTools = process.env.BRIDGE_PEER_CONFIG ? (await import('./peer-tools.js')).installPeerTools : null;
 
 const MAX_READ_BYTES = Number(process.env.MAX_READ_BYTES || 512_000);
 const MAX_SEARCH_FILES = Number(process.env.MAX_SEARCH_FILES || 3000);
@@ -211,7 +211,7 @@ if (ENABLE_SHELL) {
 }
 
 // Peer operations are desktop-only and never appear in a restricted Glama/container MCP surface.
-if (process.env.BRIDGE_PEER_CONFIG) installPeerTools(server);
+if (installPeerTools) installPeerTools(server);
 return server;
 }
 
