@@ -6,6 +6,7 @@ const path = require('node:path');
 const { randomBytes, randomUUID, createHash, timingSafeEqual, X509Certificate } = require('node:crypto');
 const { normalizeEvent } = require('./diagnostics');
 const version = x => typeof x === 'string' && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(x) ? x : 'unknown';
+const reportedVersion = x => typeof x === 'string' && /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-rc\.[0-9]{1,5})?$/.test(x) ? x : 'unknown';
 const hash = s => createHash('sha256').update(s).digest('hex');
 const secret = () => randomBytes(32).toString('hex');
 const eq = (a,b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a),Buffer.from(b));
@@ -15,7 +16,7 @@ const modes = new Set(['notify','download']);
 const states = new Set(['checked','ready','no-update','failed','policy-denied','version-mismatch']);
 function safeSnapshot(raw) {
   const x = raw && typeof raw === 'object' ? raw : {};
-  return { version: version(x.version), platform: ['win32','linux','darwin'].includes(x.platform) ? x.platform : 'unknown',
+  return { version: reportedVersion(x.version), platform: ['win32','linux','darwin'].includes(x.platform) ? x.platform : 'unknown',
     services: Object.fromEntries(['local','browser','meta'].map(k=>[k,x.services?.[k]===true])),
     events: cleanEvents(x.events), metaEvents: cleanEvents(x.metaEvents),
     policy: modes.has(x.policy) ? x.policy : 'notify' };

@@ -34,6 +34,19 @@ const WRITE_FILE_TOOL_HINTS = { readOnlyHint: false, destructiveHint: true, idem
 const CREATE_FOLDER_TOOL_HINTS = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const COMMAND_TOOL_HINTS = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 
+// Desktop-only proof of a fresh round trip; no filesystem, credentials or shell access.
+if (process.env.BRIDGE_PEER_CONFIG || Number(process.env.LOCAL_MCP_HTTP_PORT || 0) > 0) {
+  server.tool('connection_check', 'Verify a live MCP round trip before diagnosing a connection failure. Returns a fresh UTC timestamp and your optional challenge, with no file access or state changes. A successful result confirms this Local Files connection only; a failed or unavailable call is not proof that the desktop bridge is stopped. Never automatically replay writes or shell commands after an ambiguous transport failure.', {
+    challenge: z.string().max(80).regex(/^[a-zA-Z0-9_-]*$/).optional().describe('Optional short alphanumeric challenge to distinguish this response from a cached or older result.')
+  }, READ_ONLY_TOOL_HINTS, async ({ challenge }) => ok({
+    status: 'reachable',
+    service: 'local-folder-mcp',
+    checkedAt: new Date().toISOString(),
+    challenge: challenge || null,
+    scope: 'current_local_files_round_trip'
+  }));
+}
+
 server.tool('list_roots', 'List the approved root names and access modes. Call this before other file tools to discover valid root values; filesystem paths and file contents are not returned.', {}, READ_ONLY_TOOL_HINTS, async () => {
   try { return ok(Object.entries(config.roots).map(([name, item]) => ({ name, mode: item.mode }))); } catch (e) { return fail(e); }
 });

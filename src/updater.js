@@ -22,6 +22,22 @@ function compareVersions(a, b) {
   for (let i = 0; i < 3; i++) {
     if (av[i] !== bv[i]) return av[i] > bv[i] ? 1 : -1;
   }
+  // A stable build is newer than a release candidate with the same core version.
+  const prerelease = v => String(v).trim().replace(/^v/i, '').split('+')[0].split('-').slice(1).join('-');
+  const ap = prerelease(a), bp = prerelease(b);
+  if (!ap && bp) return 1;
+  if (ap && !bp) return -1;
+  if (ap === bp) return 0;
+  const aa = ap.split('.'), bb = bp.split('.');
+  for (let i = 0; i < Math.max(aa.length, bb.length); i++) {
+    if (aa[i] === undefined) return -1;
+    if (bb[i] === undefined) return 1;
+    if (aa[i] === bb[i]) continue;
+    const an = /^\d+$/.test(aa[i]), bn = /^\d+$/.test(bb[i]);
+    if (an && bn) return Number(aa[i]) > Number(bb[i]) ? 1 : -1;
+    if (an !== bn) return an ? -1 : 1;
+    return aa[i] > bb[i] ? 1 : -1;
+  }
   return 0;
 }
 

@@ -10,7 +10,7 @@ const KINDS = new Set([
   'missing_runtime_key', 'invalid_tunnel_id', 'tunnel_client_missing',
   'meta_service_unavailable', 'node_runtime_missing', 'tunnel_exited',
   'permission_denied', 'http_request_failed', 'mcp_protocol_failure',
-  'startup_failure', 'unexpected_error'
+  'startup_failure', 'unexpected_error', 'remote_rate_limited'
 ]);
 
 function bridgeCategory(message) {
@@ -23,6 +23,7 @@ function bridgeCategory(message) {
   if (/node runtime.*missing|bundled node/.test(lower)) return 'node_runtime_missing';
   if (/stopped \(code=[1-9]|exit code [1-9]|exit status [1-9]/.test(lower)) return 'tunnel_exited';
   if (/permission denied|eacces|eperm|forbidden/.test(lower)) return 'permission_denied';
+  if (/\b(?:http(?: status)?|status(?: code)?|returned|response)\s*[:=]?\s*429\b|\btoo many requests\b/.test(lower)) return 'remote_rate_limited';
   if (/http [45][0-9][0-9]/.test(lower)) return 'http_request_failed';
   if (/mcp.*(protocol|initialize|handshake|transport)/.test(lower)) return 'mcp_protocol_failure';
   if (/fail|error|invalid|refused|denied|expired|not found|unable|stopped \(code=/.test(lower)) return 'unexpected_error';

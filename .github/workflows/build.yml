@@ -199,7 +199,7 @@ jobs:
 
   release:
     name: Publish GitHub release
-    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release v0.2.8 Web MCP lifecycle fix')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release v0.2.19 with MCP verification and managed fleet RC compatibility')
     needs: build
     runs-on: ubuntu-latest
 
@@ -216,7 +216,7 @@ jobs:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-rc.') }}
           make_latest: ${{ contains(github.ref_name, '-rc.') && 'false' || 'true' }}
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.2.8' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.2.19' }}
           target_commitish: ${{ github.sha }}
           files: |
             release-assets/*.deb

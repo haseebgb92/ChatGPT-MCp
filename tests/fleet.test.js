@@ -80,3 +80,13 @@ test('Cloudflare country is coarse, authenticated, and no address retained',asyn
   assert.equal((await fs.readFile(path.join(dir,'registry.json'),'utf8')).includes('192.0.2.11'),false);
  }finally{await master?.close();await fs.rm(dir,{recursive:true,force:true});}
 });
+
+test('authorized fleet records RC versions and new diagnostic category, not arbitrary data',()=>{
+ const {safeSnapshot}=require('../src/fleet');
+ const s=safeSnapshot({version:'0.2.19-rc.1',platform:'linux',events:[{component:'local',kind:'remote_rate_limited',httpStatus:429,secret:'do-not-report'}]});
+ assert.equal(s.version,'0.2.19-rc.1');
+ assert.equal(s.events[0].kind,'remote_rate_limited');
+ assert.equal(s.events[0].httpStatus,429);
+ assert.equal(JSON.stringify(s).includes('do-not-report'),false);
+ assert.equal(safeSnapshot({version:'not-a-version'}).version,'unknown');
+});

@@ -17,9 +17,9 @@ function alive(child) {
 }
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 
-function createLocalHttpController({ log, changed, spawnChild = spawn, choosePort = freePort, fetchHealth = fetch, retryDelays = [1000, 3000, 10000, 30000] }) {
+function createLocalHttpController({ log, changed, spawnChild = spawn, choosePort = freePort, fetchHealth = fetch, retryDelays = [1000, 3000, 10000, 30000, 60000, 120000, 300000], stableResetMs = 120000 }) {
   let wanted = false, backend = null, tunnel = null, config = null;
-  let queue = Promise.resolve(), timer = null, failures = 0, generation = 0, cleaning = false;
+  let queue = Promise.resolve(), timer = null, failures = 0, generation = 0, cleaning = false, healthySince = 0;
   const enqueue = fn => { const task = queue.then(fn); queue = task.catch(() => {}); return task; };
   const running = () => alive(backend) && alive(tunnel);
   const notify = () => { Promise.resolve().then(changed).catch(() => {}); };
@@ -46,11 +46,12 @@ function createLocalHttpController({ log, changed, spawnChild = spawn, choosePor
     } finally { cleaning = false; notify(); }
   }
   function schedule() {
-    if (!wanted || timer || failures >= retryDelays.length) {
-      if (wanted && failures >= retryDelays.length) log('Local MCP recovery limit reached. Use Start to retry.');
-      return;
-    }
-    const ms = retryDelays[failures++];
+    if (!wanted || timer) return;
+    if (healthySince && Date.now() - healthySince >= stableResetMs) failures = 0;
+    healthySince = 0;
+    // Continue at the capped delay until explicitly stopped. No request replay.
+    const ms = retryDelays[Math.min(failures, retryDelays.length - 1)];
+    failures = Math.min(failures + 1, retryDelays.length - 1);
     timer = setTimeout(() => {
       timer = null;
       enqueue(async () => {
@@ -110,6 +111,7 @@ function createLocalHttpController({ log, changed, spawnChild = spawn, choosePor
       tunnel = spawnChild(config.tunnelClient, ['run','--control-plane.tunnel-id',config.tunnelId,'--mcp.server-url',endpoint,'--health.listen-addr','127.0.0.1:0'], { ...opts, env });
       observe(tunnel, 'Local tunnel', token);
       if (!alive(tunnel)) throw new Error('Local tunnel failed to spawn.');
+      healthySince = Date.now();
       log('Local Files tunnel using independent localhost HTTP backend.');
       notify();
     } catch (e) { await cleanup(); throw e; }

@@ -32,3 +32,9 @@ test('report does not echo arbitrary fields', () => {
   assert.ok(!report.includes('tunnel_bad'));
   assert.ok(!report.includes('dont-share'));
 });
+test('remote throttling is classified separately from generic HTTP and protocol failures', () => {
+  assert.equal(bridgeCategory('MCP SSE probe returned 429 from openai.org'), 'remote_rate_limited');
+  assert.equal(bridgeCategory('HTTP 429 Too Many Requests'), 'remote_rate_limited');
+  assert.equal(bridgeCategory('HTTP 502'), 'http_request_failed');
+  assert.notEqual(bridgeCategory('process 4297 exited'), 'remote_rate_limited');
+});

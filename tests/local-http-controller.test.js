@@ -46,6 +46,12 @@ test('local HTTP controller: real backend, protected endpoint, restart without r
     assert.ok((await rpc(first,init)).body.result);
     assert.ok((await rpc(first,list)).body.result.tools.some(t=>t.name==='list_roots'));
     assert.ok((await rpc(first,call)).body.result);
+    const check = {jsonrpc:'2.0',id:19,method:'tools/call',params:{name:'connection_check',arguments:{challenge:'fresh_test_19'}}};
+    const proof = JSON.parse((await rpc(first,check)).body.result.content[0].text);
+    assert.equal(proof.status,'reachable');
+    assert.equal(proof.challenge,'fresh_test_19');
+    assert.equal(proof.scope,'current_local_files_round_trip');
+    assert.ok(Math.abs(Date.now()-Date.parse(proof.checkedAt))<10000);
     assert.ok(!(await rpc(first,write)).body.result.isError);
     assert.equal(await fs.readFile(path.join(temp,'test.txt'),'utf8'),'first');
     await fs.writeFile(path.join(temp,'test.txt'),'changed');
@@ -67,4 +73,20 @@ test('local HTTP controller: real backend, protected endpoint, restart without r
     await controller.stop();
     await fs.rm(temp,{recursive:true,force:true});
   }
+});
+
+test('local HTTP recovery continues past its initial retry budget and honors explicit stop', async () => {
+  let attempts=0;
+  const controller=createLocalHttpController({
+    log:()=>{}, changed:()=>{}, retryDelays:[15,25],
+    choosePort:async()=>{attempts++;throw new Error('fixture failure');}
+  });
+  try {
+    await assert.rejects(controller.start({}),/fixture failure/);
+    await until(()=>attempts>=5,2000);
+    await controller.stop();
+    const stopped=attempts;
+    await sleep(100);
+    assert.equal(attempts,stopped);
+  } finally {await controller.stop();}
 });
