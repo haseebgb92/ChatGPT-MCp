@@ -407,7 +407,7 @@ function renderCompanionButtons(){
  $('companionRelease').disabled=companionBusy||!managed||!t.humanPaused;
  $('companionPause').disabled=companionBusy||!running||companionView.paused;
  $('companionResume').disabled=companionBusy||!running||!companionView.paused;
- $('companionTabDetail').textContent=t?(t.humanPaused?'You have control. Return this tab to the AI when ready.':managed?(t.monitor==='ready'?'Watching is safe. Human input between agent actions pauses this tab.':'Use Take over before interacting with this tab.'):'This tab is private until explicitly approved.'):'Ask the agent to list its browser tabs. The optional Chrome extension provides tab grouping.';
+ $('companionTabDetail').textContent=t?(t.humanPaused?'You have control. Complete verification or manual work yourself, then return this tab to the AI when ready.':managed?(t.monitor==='ready'?'Watching is safe. Human input between agent actions pauses this tab.':'Use Take over before interacting with this tab.'):'This tab is private until explicitly approved.'):'Ask the agent to list its browser tabs. The optional Chrome extension provides tab grouping.';
 }
 async function companionAction(action,pageId){
  if(companionBusy)return;companionBusy=true;renderCompanionButtons();

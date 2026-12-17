@@ -49,6 +49,11 @@ try {
  const pa=(await browser.pages()).find(p=>p.url().endsWith('/agent-a'));
  const pb=(await browser.pages()).find(p=>p.url().endsWith('/agent-b'));
  check('personal tab retains foreground after background opens',await focusIs('personal'));
+ const cursorState=page=>page.evaluate(()=>{const host=document.getElementById('advertpreneur-agent-cursor-v1');return host?{mode:host.dataset.mode,opacity:getComputedStyle(host.shadowRoot.firstElementChild).opacity,transform:host.shadowRoot.firstElementChild.style.transform,pointer:getComputedStyle(host).pointerEvents}:null});
+ const waitCursor=async(page,fn)=>{for(let i=0;i<40;i++){try{if(fn(await cursorState(page)))return true;}catch{}await new Promise(r=>setTimeout(r,75));}return false;};
+ check('new managed tabs show persistent cursor before first input',await waitCursor(pa,s=>s?.mode==='active'&&s.opacity==='1')&&await waitCursor(pb,s=>s?.mode==='active'&&s.opacity==='1'));
+ check('personal tab has no AI overlay',await cursorState(personal)===null);
+
  check('same browser session shares synthetic login cookie',await pa.evaluate(()=>document.cookie.includes('synthetic_session=fixture'))&&await pb.evaluate(()=>document.cookie.includes('synthetic_session=fixture')));
  console.log('Native Chrome window title:',windowTitle());
  const mouseBefore=execFileSync('xdotool',['getmouselocation','--shell'],{encoding:'utf8'});
@@ -72,6 +77,9 @@ try {
  check('visible click remains functional',await pa.evaluate(()=>document.body.dataset.clicked)==='2');
  const moved=await call('click_at',{pageId:aid,x:210,y:125});assert.ok(!moved.isError,display(moved));
  check('cursor has animation and correct destination',await pa.evaluate(()=>{const cursor=document.getElementById('advertpreneur-agent-cursor-v1')?.shadowRoot?.firstElementChild;return !!cursor&&cursor.style.transform.includes('206px')}));
+ await new Promise(r=>setTimeout(r,2200));
+ check('cursor remains visible after idle',await waitCursor(pa,s=>s?.opacity==='1'&&s.transform.includes('206px')));
+
  // A native keyboard gesture on the actual foreground Chrome window must yield only that tab.
  check('takeover listener installed on managed tab',JSON.parse(owner('status')).tabs.find(t=>t.pageId===aid)?.monitor==='ready');
  await pa.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'z',bubbles:true})));
@@ -85,6 +93,8 @@ try {
  execFileSync('xdotool',['key','x']);
  for(let i=0;i<20&&!JSON.parse(owner('status')).tabs.find(t=>t.pageId===aid).humanPaused;i++)await new Promise(r=>setTimeout(r,75));
  check('actual owner keyboard input pauses that managed tab',JSON.parse(owner('status')).tabs.find(t=>t.pageId===aid).humanPaused);
+ check('manual takeover retains stationary amber cursor',await waitCursor(pa,s=>s?.mode==='human'&&s.opacity==='1'&&s.pointer==='none'));
+
  check('owner input reaches the real webpage',await pa.evaluate(()=>document.querySelector('input').value.endsWith('x')));
  check('takeover also blocks evaluate_script',(await call('evaluate_script',{pageId:aid,function:'()=>document.title'})).isError===true);
  check('automatic takeover blocks reads and writes',(await call('take_snapshot',{pageId:aid})).isError===true&&(await call('click_at',{pageId:aid,x:150,y:120})).isError===true);
@@ -93,16 +103,33 @@ try {
  check('global resume does not override per-tab takeover',(await call('take_snapshot',{pageId:aid})).isError===true);
  owner('release',aid);
  check('explicit owner release resumes tab',!(await call('take_snapshot',{pageId:aid})).isError);
+ check('release restores persistent active cursor',await waitCursor(pa,s=>s?.mode==='active'&&s.opacity==='1'));
+ const ongoing=call('evaluate_script',{pageId:aid,function:'async()=>{document.body.dataset.started="yes";await new Promise(r=>setTimeout(r,700));return "finished";}'});
+ for(let i=0;i<25;i++){if(await pa.evaluate(()=>document.body.dataset.started==='yes'))break;await new Promise(r=>setTimeout(r,25));}
+ assert.equal(await pa.evaluate(()=>document.body.dataset.started),'yes');
+ owner('takeover',aid);
+ const outcome=await ongoing;
+ check('handoff during an in-flight script reports pause without replay',outcome.isError===true&&display(outcome).includes('Do not retry'));
+ check('manual lock remains after in-flight script finishes',(await call('take_snapshot',{pageId:aid})).isError===true);
+ owner('release',aid);
+
+
  owner('takeover',bid);
  check('manual takeover blocks selected tab',(await call('take_snapshot',{pageId:bid})).isError===true);
  owner('release',bid);
  check('manual takeover release works',!(await call('take_snapshot',{pageId:bid})).isError);
  const nav=await call('navigate_page',{pageId:aid,type:'url',url:url+'/agent-a-reloaded'});assert.ok(!nav.isError,display(nav));
+ check('normal navigation restores persistent cursor before next input',await waitCursor(pa,s=>s?.mode==='active'&&s.opacity==='1'));
  const focusReload=await call('click_at',{pageId:aid,x:145,y:190});assert.ok(!focusReload.isError,display(focusReload));
  await new Promise(r=>setTimeout(r,250));
  execFileSync('xdotool',['key','y']);
  for(let i=0;i<20&&!JSON.parse(owner('status')).tabs.find(t=>t.pageId===aid).humanPaused;i++)await new Promise(r=>setTimeout(r,75));
  check('takeover monitoring survives navigation',JSON.parse(owner('status')).tabs.find(t=>t.pageId===aid).humanPaused);
+ // Owner-driven ordinary navigation while paused: no agent re-injection or actions.
+ await pa.goto(url+'/agent-a-manual-completion');
+ check('manual navigation while paused is not re-instrumented by the cursor',await cursorState(pa)===null);
+ check('manual navigation keeps owner lock',(await call('take_snapshot',{pageId:aid})).isError===true);
+
  owner('release',aid);
  owner('pause');
  check('owner pause blocks read and write tools',(await call('list_pages')).isError===true&&(await call('click_at',{pageId:aid,x:150,y:120})).isError===true);
@@ -115,6 +142,8 @@ try {
  check('revocation blocks next access',(await call('take_snapshot',{pageId:p})).isError===true);
  owner('revoke',aid);
  check('owner can revoke an agent-created tab',(await call('click_at',{pageId:aid,x:150,y:120})).isError===true);
+ check('revoking managed tab removes its overlay',await waitCursor(pa,s=>s===null));
+
  owner('approve',aid);
  check('owner can restore agent-created tab',!(await call('take_snapshot',{pageId:aid})).isError);
  check('explicit foreground creation rejected',(await call('new_page',{url:url+'/no',background:false})).isError===true);
@@ -122,7 +151,7 @@ try {
  const newTransport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js',import.meta.url)),'--wsEndpoint',browser.wsEndpoint(),'--no-usage-statistics','--experimentalVision'],env:{...process.env,AP_COMPANION_CONTROL_DIR:control},stderr:'pipe'});
  await client.connect(newTransport);
  const relist=await call('list_pages');
- const restoredId=pageId(relist,'agent-a');
+ const restoredId=pageId(relist,'agent-a-manual-completion');
  check('restart preserves Chrome tab but invalidates previous ownership',(await call('take_snapshot',{pageId:restoredId})).isError===true);
  owner('approve',restoredId);
  check('owner can explicitly reauthorize after reconnect',!(await call('take_snapshot',{pageId:restoredId})).isError);

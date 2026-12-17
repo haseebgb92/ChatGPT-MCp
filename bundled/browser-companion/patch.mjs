@@ -19,6 +19,7 @@ fs.copyFileSync(path.join(here,'owner-control.mjs'),path.join(d,'ap-owner-contro
 fs.copyFileSync(path.join(here,'control-state.mjs'),path.join(d,'ap-control-state.mjs'));
 fs.copyFileSync(path.join(here,'interaction.mjs'),path.join(d,'ap-interaction.mjs'));
 fs.copyFileSync(path.join(here,'cursor.mjs'),path.join(d,'ap-cursor.mjs'));
+fs.copyFileSync(path.join(here,'cursor-session.mjs'),path.join(d,'ap-cursor-session.mjs'));
 fs.copyFileSync(path.join(here,'lanes.mjs'),path.join(d,'ap-lanes.mjs'));
 edit('McpContext.js',[
  ["async newPage(background, isolatedContextName) {","async newPage(background, isolatedContextName) {\n        if (enabled) background = true;"],
@@ -94,5 +95,20 @@ function v5(file,replacements){
 v5('ToolHandler.js',[
  ["import { requireOwned, guardGlobal, showCursor, requireRunning, deny, preparePage, publishManaged, finishCursor } from './ap-companion.mjs';","import { enabled, requireOwned, guardGlobal, showCursor, requireRunning, deny, preparePage, publishManaged, finishCursor } from './ap-companion.mjs';\nimport { acquirePageLane } from './ap-lanes.mjs';"],
  ["await this.toolMutex.acquire()","await acquirePageLane(this.toolMutex,this.tool.name,params,enabled)"]
+]);
+// Do not collect follow-up snapshots or DevTools data after a manual handoff.
+function v6(file,replacements){
+ const target=path.join(d,file);let source=fs.readFileSync(target,'utf8');
+ if(source.includes('/* AP_COMPANION_V6 */'))return;
+ for(const [a,b] of replacements){if(source.split(a).length!==2)throw Error('V6 anchor mismatch: '+file+' '+a);source=source.replace(a,b);}
+ fs.writeFileSync(target,'/* AP_COMPANION_V6 */\n'+source);
+}
+v6('ToolHandler.js',[
+ ["await finishCursor(page,this.tool.name);","requireOwned(page);\n                        await finishCursor(page,this.tool.name);"],
+ ["devToolsData = await context.getDevToolsData(page);","// In companion mode do not inspect an implicitly selected private or paused page.\n                if(!enabled)devToolsData = await context.getDevToolsData(page);"],
+ ["const { content, structuredContent } = await response.handle(context, dataFormat);","if(page)requireOwned(page);\n                const { content, structuredContent } = await response.handle(context, dataFormat);"]
+]);
+v6('tools/script.js',[
+ ["}, { handleDialog: dialogAction ?? 'accept', waitForStableDom });\n                response.attachWaitForResult(result);","}, { handleDialog: dialogAction ?? 'accept', waitForStableDom });\n                requireOwned(mcpPage);\n                response.attachWaitForResult(result);"]
 ]);
 console.log('Companion patch applied to isolated dependency',base);

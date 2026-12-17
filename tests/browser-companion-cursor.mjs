@@ -24,9 +24,16 @@ try{
  assert.equal(result.count,1);assert.equal(result.pointer,'none');assert.ok(result.maxAnimations<=18,result);
  assert.ok(result.transform.includes('translate3d'));
  console.log('PASS sustained cursor workload: 180 movements, one overlay, bounded animations',JSON.stringify(result));
+ await new Promise(r=>setTimeout(r,2200));
+ assert.equal(await page.evaluate(()=>getComputedStyle(document.getElementById('advertpreneur-agent-cursor-v1').shadowRoot.firstElementChild).opacity),'1');
+ console.log('PASS cursor remains visible after idle');
  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
  const reduced=await page.evaluate(renderCursor,{x:100,y:100});assert.equal(reduced,0);
- await page.evaluate(renderCursor,{hide:true});
- assert.equal(await page.evaluate(()=>document.getElementById('advertpreneur-agent-cursor-v1').shadowRoot.firstElementChild.style.opacity),'0');
- console.log('PASS reduced-motion and human-takeover cursor visibility');
+ await page.evaluate(renderCursor,{mode:'human',x:100,y:100,instant:true});
+ assert.deepEqual(await page.evaluate(()=>{const host=document.getElementById('advertpreneur-agent-cursor-v1');return [getComputedStyle(host.shadowRoot.firstElementChild).opacity,host.dataset.mode,host.shadowRoot.querySelector('span').textContent,getComputedStyle(host).pointerEvents]}),['1','human','Your control','none']);
+ await page.evaluate(renderCursor,{mode:'active',x:100,y:100,instant:true});
+ assert.equal(await page.evaluate(()=>document.getElementById('advertpreneur-agent-cursor-v1').dataset.mode),'active');
+ await page.evaluate(renderCursor,{remove:true});
+ assert.equal(await page.evaluate(()=>!!document.getElementById('advertpreneur-agent-cursor-v1')),false);
+ console.log('PASS reduced-motion, stationary manual handoff, release and removal');
 }finally{await browser?.close();}

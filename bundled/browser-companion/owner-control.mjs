@@ -35,4 +35,10 @@ function grant(page,key){
 export const isApproved=page=>grant(page,'targets');
 export const isRevoked=page=>grant(page,'revoked');
 export function isHumanPaused(page){return !!directory&&humanPaused(directory,session,targetId(page));}
+export function cursorControlMode(page,created){
+ if(!directory||load(directory,'session.json')?.session!==session||isRevoked(page)||(!created&&!isApproved(page)))return 'removed';
+ if(isHumanPaused(page))return 'human';
+ if(fs.existsSync(file('pause')))return 'paused';
+ return 'active';
+}
 export function markHuman(page){if(directory&&!isRevoked(page))takeOver(directory,session,targetId(page),'human-input');}

@@ -26,7 +26,7 @@ function render(){
  $('dot').classList.toggle('online',s.connected&&!s.paused);
  $('count').textContent=s.tabs.length+' managed';
  $('activeLabel').textContent=managed?(active.humanPaused?'You have control':'Agent-managed tab'):'Your own tab';
- $('activeDetail').textContent=managed?(active.humanPaused?'Return control only when you are ready.':(active.monitor==='ready'?'Interact to take over, or watch without touching.':'Use the takeover button before interacting.')):(s.connected?'Automation cannot take over this tab without local approval.':(s.nativeError||'Start Web MCP in Browser Companion mode.'));
+ $('activeDetail').textContent=managed?(active.humanPaused?'Complete verification or other manual work yourself. Return control to AI only after the page is ready.':(active.monitor==='ready'?'Watch the cursor, or take over before completing human verification.':'Use the takeover button before interacting.')):(s.connected?'Automation cannot take over this tab without local approval.':(s.nativeError||'Start Web MCP in Browser Companion mode.'));
  $('takeover').textContent=active?.humanPaused?'Return control to AI':'Take over this tab';
  $('takeover').disabled=!s.connected||!managed;
  $('global').textContent=s.paused?'Resume all':'Pause all';$('global').disabled=!s.connected;

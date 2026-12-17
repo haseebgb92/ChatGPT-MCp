@@ -1,5 +1,5 @@
-import {deny, requireRunning, publishTabs, isApproved, isRevoked, isHumanPaused, markHuman} from './ap-owner-control.mjs';
-import {renderCursor} from './ap-cursor.mjs';
+import {deny, requireRunning, publishTabs, isApproved, isRevoked, isHumanPaused, markHuman, cursorControlMode} from './ap-owner-control.mjs';
+import {attachCursor,moveCursor,pulseCursor,refreshCursor} from './ap-cursor-session.mjs';
 import {watchPage,monitorStatus} from './ap-interaction.mjs';
 /* Staged, opt-in browser companion. No OS input or credential collection. */
 export const enabled=Boolean(process.env.AP_COMPANION_CONTROL_DIR);
@@ -11,11 +11,19 @@ export function requireOwned(page) {
   if(!enabled)return;
   requireRunning();
   if (isRevoked(page)) deny('owner has revoked control of this tab.');
-  if (isHumanPaused(page)) deny('human takeover is active for this tab. The owner must release it.');
+  if (isHumanPaused(page)) deny('human takeover is active. Wait for the owner to finish manual work, including any verification, and select Return control to AI. Do not retry or refresh the page.');
   if (!isCreated(page) && !isApproved(page)) deny('tab is not managed. Open a new background agent tab or approve this exact tab locally.');
 }
 export function publishManaged(context){if(enabled)publishTabs(context,isCreated,monitorStatus);}
-export async function preparePage(page){if(enabled)await watchPage(page,p=>{if(isCreated(p)||isApproved(p)){markHuman(p);p.pptrPage.evaluate(renderCursor,{hide:true}).catch(()=>{});}});}
+export async function preparePage(page){
+ if(!enabled)return;
+ await watchPage(page,p=>{
+  if((isCreated(p)||isApproved(p))&&!isHumanPaused(p)&&!isRevoked(p)){
+   markHuman(p);void refreshCursor(p);
+  }
+ });
+ await attachCursor(page,()=>cursorControlMode(page,isCreated(page)));
+}
 export function guardGlobal(name, params, context) {
   if(!enabled)return;
   requireRunning();
@@ -45,7 +53,7 @@ export async function showCursor(page, name, params) {
       } finally { await handle.dispose(); }
     }
     if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
-    const duration=await page.pptrPage.evaluate(renderCursor,point);
+    const duration=await moveCursor(page,point);
     // Bounded wait aligns click with visible movement. Reduced motion is immediate.
     if(duration>0 && ['click','click_at','hover','fill'].includes(name))
       await new Promise(resolve=>setTimeout(resolve,Math.min(180,duration)));
@@ -59,5 +67,5 @@ export async function showCursor(page, name, params) {
 export async function finishCursor(page,name){
  if(!enabled||!['click','click_at'].includes(name))return;
  // Pure feedback; never hold the tool lock waiting for cosmetic effects.
- void page.pptrPage.evaluate(renderCursor,{ripple:true}).catch(()=>{});
+ pulseCursor(page);
 }

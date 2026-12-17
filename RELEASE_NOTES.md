@@ -1,17 +1,9 @@
-# MCP Bridge 0.3.0 — Browser Companion
+# MCP Bridge 0.3.1 — Persistent cursor and manual handoff
 
-This release introduces opt-in managed browser tabs, designed to let you keep using Chrome while an AI works in the same browser.
+- Keep the independent AI cursor visible at its last position throughout ordinary managed-tab work, including idle time and normal navigation.
+- Amber stationary cursor during manual takeover or pause; no input interception. Remove overlay when owner revokes access or closes the tab.
+- Restore the active cursor on explicit release. During owner-controlled navigation, avoid injecting the cursor into the new page until release; the optional extension retains its native control badge.
+- Human verification remains manual. Clear instructions for takeover and explicit release; no automatic retry, reload, verification submission, or action replay. Stop Web MCP if the site's verification loop persists.
+- Check owner control again after an action, before collecting follow-up browser data. Skip implicit DevTools data collection in managed mode. An already running action may finish; subsequent actions remain blocked until release.
 
-- Independent purple cursor, smooth distance-based movement and click feedback.
-- Background agent tabs, explicit approval for existing tabs, per-tab human takeover and release.
-- Optional Chrome companion extension with native AI tab groups, badges and pause controls. In the desktop Bridge, choose **Browser → Set up Chrome extension**, then load the provided folder in Chrome's Extensions page. No Chrome Web Store listing is required.
-- Fair per-tab action scheduling with bounded queues. Actions remain serialized by the underlying browser engine.
-- Automatic recovery for desired services, capped retry delays, sustained local tunnel-health monitoring and no automatic replay of browser actions.
-- Preserve encrypted runtime key data if the OS keyring is temporarily unavailable.
-- Linux DEB and AppImage, and Windows NSIS installer with SHA-256 checksums.
-
-**Compatibility:** Browser Companion remains off by default. Enable it in Settings, save, and restart Web MCP. The extension is optional; its debugger permission is used to match exact native tab IDs, not to attach a debugger. Chrome remote debugging must already be authorized.
-
-**Important:** Managed tabs share the signed-in Chrome profile. This is an operational tab-control feature, not a security sandbox. Takeover is best effort between actions; explicitly pause before sensitive interactions. A pause does not cancel an already running action. Restart invalidates tab ownership until reapproved. Individual agent identities and concurrent underlying browser actions are not implemented.
-
-Linux live-profile testing and isolated browser, desktop and recovery tests informed this release. Platform CI must build both installers and pass the platform-specific release checks before publication.
+Browser Companion remains opt-in. No new extension permissions. Normal browser mode remains available.
