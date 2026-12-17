@@ -40,7 +40,7 @@ export {requireRunning,deny};
 const pointerTools = new Set(['click','click_at','hover','fill','drag','upload_file']);
 export async function showCursor(page, name, params) {
   if (!enabled || !pointerTools.has(name)) return;
-  const deadline=Date.now()+1100;
+  const deadline=Date.now()+1500;
   const work = async () => {
     let point;
     if (name === 'click_at') point = {x:params.x,y:params.y};
@@ -53,15 +53,14 @@ export async function showCursor(page, name, params) {
         if (b) point = {x:b.x+b.width/2,y:b.y+b.height/2};
       } finally { await handle.dispose(); }
     }
-    if (Date.now()+250>=deadline || !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
-    const duration=await moveCursor(page,point);
-    // Bounded wait aligns click with visible movement. Reduced motion is immediate.
-    if(duration>0)
-      await new Promise(resolve=>setTimeout(resolve,Math.min(duration+20,Math.max(0,deadline-Date.now()))));
+    if (Date.now()+1200>=deadline || !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    // The visual animation resolves when it arrives or is cancelled.
+    // The outer timeout preserves responsiveness when a page is unavailable.
+    await moveCursor(page,point);
   };
   // Cursor is cosmetic. Never let an unavailable overlay block real automation.
   let timer;
-  try { await Promise.race([work(),new Promise(resolve=>{timer=setTimeout(resolve,1100)})]); }
+  try { await Promise.race([work(),new Promise(resolve=>{timer=setTimeout(resolve,1500)})]); }
   catch {} finally { clearTimeout(timer); }
 }
 

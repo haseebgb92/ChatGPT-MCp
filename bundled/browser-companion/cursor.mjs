@@ -55,7 +55,10 @@ export function renderCursor(p) {
    const py=u*u*sy+2*u*t*cy+t*t*y;
    return {offset:t,transform:'translate3d('+px+'px,'+py+'px,0)'};
   });
-  c.animate(frames,{duration,easing:'ease-in-out'});
+  const animation=c.animate(frames,{duration,easing:'ease-in-out'});
+  // Await the actual browser animation, not a guessed wall-clock delay.
+  // Cancellation during manual takeover releases the wait without snapping.
+  if(p.awaitArrival)return animation.finished.then(()=>duration,()=>0);
  }
  return duration;
 }

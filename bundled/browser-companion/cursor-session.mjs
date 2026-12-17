@@ -8,7 +8,7 @@ const dir=process.env.AP_COMPANION_CONTROL_DIR;
 async function paint(e,options={}){
  if(e.page.isClosed())return 0;
  let timeout;
- try{return await Promise.race([e.page.evaluate(renderCursor,{...e.point,mode:e.mode,...options}),new Promise(r=>{timeout=setTimeout(()=>r(0),250);})]);}
+ try{return await Promise.race([e.page.evaluate(renderCursor,{...e.point,mode:e.mode,...options}),new Promise(r=>{timeout=setTimeout(()=>r(0),options.awaitArrival?1200:250);})]);}
  catch{return 0;}finally{clearTimeout(timeout);}
 
 }
@@ -53,7 +53,7 @@ export async function moveCursor(page,point){
  const e=entries.get(page.pptrPage);
  if(!e||modeOf(e)!=='active')return 0;
  e.point=point;
- return paint(e);
+ return paint(e,{awaitArrival:true});
 }
 export async function refreshCursor(page){
  const e=entries.get(page.pptrPage);if(e)await sync(e);

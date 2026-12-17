@@ -47,6 +47,18 @@ try{
  assert.equal(glide.decorations,2,'only arrow and label, no click ring');
  assert.equal(glide.animations,0,'no click animation');
  console.log('PASS smooth long travel: '+glide.duration+'ms, '+glide.samples.length+' sampled frames, '+bow.toFixed(1)+'px arc, no overshoot or click ripple');
+ const arrival=await page.evaluate(async source=>{
+  const render=(0,eval)('('+source+')');
+  render({x:100,y:200,instant:true});
+  const started=performance.now();
+  const duration=await render({x:1000,y:200,awaitArrival:true});
+  const c=document.getElementById('advertpreneur-agent-cursor-v1').shadowRoot.firstElementChild;
+  const m=new DOMMatrixReadOnly(getComputedStyle(c).transform);
+  return {duration,elapsed:performance.now()-started,x:m.m41,y:m.m42};
+ },renderCursor.toString());
+ assert.ok(arrival.elapsed>=arrival.duration-20,arrival);
+ assert.ok(Math.abs(arrival.x-996)<.1&&Math.abs(arrival.y-197)<.1,arrival);
+ console.log('PASS animation completion signal resolves at the destination');
  await new Promise(r=>setTimeout(r,2200));
  assert.equal(await page.evaluate(()=>getComputedStyle(document.getElementById('advertpreneur-agent-cursor-v1').shadowRoot.firstElementChild).opacity),'1');
  console.log('PASS cursor remains visible after idle');
