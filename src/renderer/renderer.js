@@ -232,7 +232,7 @@ async function load() {
   const cfg = state.settings || {};
   roots = Array.isArray(cfg.roots) ? JSON.parse(JSON.stringify(cfg.roots)) : [];
 
-  ['rememberApiKey','enableWrite','enableShell','fullShell','browserVision','browserUsageStatistics','startAtLogin','startLocalOnLaunch','startBrowserOnLaunch','startMetaOnLaunch','automaticUpdateChecks']
+  ['rememberApiKey','enableWrite','enableShell','fullShell','browserCompanion','browserVision','browserUsageStatistics','startAtLogin','startLocalOnLaunch','startBrowserOnLaunch','startMetaOnLaunch','automaticUpdateChecks']
     .forEach(id => $(id).checked = Boolean(cfg[id]));
 
   $('customTunnelClient').value = cfg.customTunnelClient || '';
@@ -292,6 +292,7 @@ $('save').onclick = async () => {
       enableWrite: $('enableWrite').checked,
       enableShell: $('enableShell').checked,
       fullShell: $('fullShell').checked,
+      browserCompanion: $('browserCompanion').checked,
       browserVision: $('browserVision').checked,
       browserUsageStatistics: $('browserUsageStatistics').checked,
       startAtLogin: $('startAtLogin').checked,
@@ -393,3 +394,57 @@ window.bridge.onLog(line => {
 });
 
 load();
+
+let companionView=null,companionBusy=false;
+const companionButtons=['companionRefresh','companionApprove','companionRevoke','companionTakeover','companionRelease','companionPause','companionResume'];
+function renderCompanionButtons(){
+ const t=companionView?.tabs.find(t=>String(t.pageId)===$('companionTabs').value);
+ const managed=!!t&&!t.revoked&&(t.agentCreated||t.approved),running=!!companionView;
+ $('companionRefresh').disabled=companionBusy;
+ $('companionApprove').disabled=companionBusy||!t||managed;
+ $('companionRevoke').disabled=companionBusy||!managed;
+ $('companionTakeover').disabled=companionBusy||!managed||t.humanPaused;
+ $('companionRelease').disabled=companionBusy||!managed||!t.humanPaused;
+ $('companionPause').disabled=companionBusy||!running||companionView.paused;
+ $('companionResume').disabled=companionBusy||!running||!companionView.paused;
+ $('companionTabDetail').textContent=t?(t.humanPaused?'You have control. Return this tab to the AI when ready.':managed?(t.monitor==='ready'?'Watching is safe. Human input between agent actions pauses this tab.':'Use Take over before interacting with this tab.'):'This tab is private until explicitly approved.'):'Ask the agent to list its browser tabs. The optional Chrome extension provides tab grouping.';
+}
+async function companionAction(action,pageId){
+ if(companionBusy)return;companionBusy=true;renderCompanionButtons();
+ const status=$('companionStatus');
+ try{
+  if(action!=='status')await window.bridge.companionControl(action,pageId);
+  const result=await window.bridge.companionControl('status');companionView=result;
+  const select=$('companionTabs'),selected=select.value;select.replaceChildren();
+  for(const t of result.tabs||[]){
+   const option=document.createElement('option');option.value=String(t.pageId);
+   const label=t.revoked?'revoked':t.humanPaused?'owner control':t.agentCreated?'AI managed':t.approved?'approved':'private';
+   option.textContent=t.pageId+' · '+t.title+' · '+label;select.append(option);
+  }
+  if(!select.options.length)select.add(new Option('No tabs listed',''));
+  if([...select.options].some(o=>o.value===selected))select.value=selected;
+  const count=(result.tabs||[]).filter(t=>!t.revoked&&(t.agentCreated||t.approved)).length;
+  status.textContent=count+' managed tab'+(count===1?'':'s')+' · '+(result.paused?'Globally paused':'Ready');
+  $('companionBadge').textContent=result.paused?'Paused':'Connected';
+ }catch(e){companionView=null;status.textContent=e.message||String(e);$('companionBadge').textContent='Offline';$('companionTabs').replaceChildren(new Option('No tabs listed',''));}
+ finally{companionBusy=false;renderCompanionButtons();}
+}
+$('companionTabs').onchange=renderCompanionButtons;
+$('companionRefresh').onclick=()=>companionAction('status');
+$('companionPause').onclick=()=>companionAction('pause');
+$('companionResume').onclick=()=>companionAction('resume');
+for(const [id,action] of [['companionApprove','approve'],['companionRevoke','revoke'],['companionTakeover','takeover'],['companionRelease','release']]){
+ $(id).onclick=()=>{if($('companionTabs').value)companionAction(action,Number($('companionTabs').value));};
+}
+document.addEventListener('bridge:tabchange',e=>{if(e.detail?.to==='browser')companionAction('status');});
+renderCompanionButtons();
+
+$('companionSetup').onclick=async()=>{
+ const button=$('companionSetup'),result=$('companionSetupResult');button.disabled=true;
+ try{
+  const info=await window.bridge.companionSetup();
+  if(info.cancelled)return;
+  result.hidden=false;result.textContent='Host registered. In Chrome, open chrome://extensions, enable Developer mode, then choose Load unpacked and select: '+info.extension;
+ }catch(e){result.hidden=false;result.textContent=e.message||'Extension setup failed.';}
+ finally{button.disabled=false;}
+};

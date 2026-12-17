@@ -18,3 +18,7 @@ bundled/meta-manager-proxy-server.js.tmp
 
 # Checksum-verified release installer extracted for offline build verification.
 /test-artifacts/
+
+# Local operator activation and daily-profile acceptance scripts.
+/tests/activate-companion*.py
+/tests/browser-companion-live-acceptance.mjs

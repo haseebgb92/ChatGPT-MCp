@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('bridge', {
   inspectFolder: (folderPath) => ipcRenderer.invoke('folder:inspect', folderPath),
   startLocal: () => ipcRenderer.invoke('local:start'),
   stopLocal: () => ipcRenderer.invoke('local:stop'),
+  companionSetup: () => ipcRenderer.invoke('companion:setup'),
+  companionControl: (action,pageId) => ipcRenderer.invoke('companion:control', action, pageId),
   startBrowser: () => ipcRenderer.invoke('browser:start'),
   stopBrowser: () => ipcRenderer.invoke('browser:stop'),
   startMeta: () => ipcRenderer.invoke('meta:start'),

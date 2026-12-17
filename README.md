@@ -37,6 +37,12 @@ It can manage three independent connections (the third requires Meta Manager):
 
 Your files, browser session, and terminal remain on your machine. MCP Bridge only exposes the roots and capabilities you explicitly allow.
 
+## New in v0.3.0 — Browser Companion
+
+Watch an AI work in background Chrome tabs with an independent animated cursor, click feedback, optional native AI tab groups, and owner takeover controls. Browser Companion is opt-in, and the existing legacy browser mode remains available. The bridge also adds bounded page queues and automatic service recovery without replaying browser actions.
+
+[Browser Companion setup and limitations](bundled/browser-companion/README.md) · [Release notes](RELEASE_NOTES.md)
+
 ## Highlights in v0.2.1
 
 - Fresh product-level desktop UI

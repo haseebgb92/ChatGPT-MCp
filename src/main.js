@@ -1,5 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, safeStorage, clipboard, desktopCapturer, screen } = require('electron');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawn, spawnSync, execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const execFileAsync=promisify(execFile);
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -9,6 +11,8 @@ const { bridgeCategory, parseDiagnosticEvents, createReport } = require('./diagn
 const { createPeerNetwork } = require('./peer-network');
 const { createLocalHttpController } = require('./local-http-controller');
 const { createMaster, createAgent, endpoint, saveAtomic, certificateTrust } = require('./fleet');
+const { createServiceRecovery } = require('./service-recovery');
+const { readTunnelHealth } = require('./tunnel-health');
 const { createCloudflareTunnel } = require('./cloudflare-tunnel');
 
 const stableUserData = path.join(app.getPath('appData'), 'chatgpt-mcp-bridge');
@@ -39,9 +43,9 @@ const windowsLocal = createLocalHttpController({
   changed: () => broadcastState()
 });
 let browserProcess = null;
+let activeCompanionMode = false;
 let metaProcess = null;
-let webStarting = null;
-let webStopping = null;
+let recoveryTimer = null;
 let quitCleanupStarted = false;
 let sessionApiKey = '';
 let logs = [];
@@ -69,6 +73,7 @@ const defaultSettings = {
   enableShell: true,
   fullShell: false,
   browserVision: true,
+  browserCompanion: false,
   browserUsageStatistics: false,
   startLocalOnLaunch: false,
   startBrowserOnLaunch: false,
@@ -78,6 +83,8 @@ const defaultSettings = {
   automaticUpdateChecks: true
 };
 
+function healthUrlFile(kind) { return path.join(app.getPath('userData'), 'health-'+kind+'.url'); }
+function companionControlDir() { return path.join(app.getPath('userData'), 'browser-companion'); }
 function configPath() { return path.join(app.getPath('userData'), 'settings.json'); }
 function keyPath() { return path.join(app.getPath('userData'), 'runtime-key.bin'); }
 function rootsPath() { return path.join(app.getPath('userData'), 'local-roots.json'); }
@@ -103,6 +110,7 @@ function pidAlive(pid) {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
+    if(process.platform==='linux'){const stat=fs.readFileSync('/proc/'+pid+'/stat','utf8');if(stat.slice(stat.lastIndexOf(')')+2).startsWith('Z'))return false;}
     return true;
   } catch {
     return false;
@@ -184,13 +192,22 @@ async function loadSavedApiKey() {
 }
 
 async function storeApiKey(key, remember) {
-  sessionApiKey = key || '';
-  if (!remember || !key) {
-    try { await fsp.unlink(keyPath()); } catch {}
+  // Saving unrelated settings must not erase an encrypted key when the
+  // desktop keyring is temporarily locked or unavailable.
+  if (remember && !key) return;
+  if (!remember) {
+    sessionApiKey = key || '';
+    try { await fsp.unlink(keyPath()); } catch (error) { if(error.code!=='ENOENT')throw error; }
     return;
   }
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure OS credential encryption is not available. Disable “Remember API key” or enable your system keyring.');
-  await fsp.writeFile(keyPath(), safeStorage.encryptString(key), { mode: 0o600 });
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure OS credential encryption is not available. Enable your system keyring or disable “Remember API key”.');
+  const encrypted=safeStorage.encryptString(key);
+  const tmp=keyPath()+'.'+process.pid+'.tmp';
+  try{
+    await fsp.writeFile(tmp,encrypted,{mode:0o600});
+    await fsp.rename(tmp,keyPath());
+    sessionApiKey=key;
+  }finally{await fsp.unlink(tmp).catch(()=>{});}
 }
 
 function redact(text) {
@@ -241,7 +258,7 @@ function addLog(source, data) {
   win?.webContents.send('log:update', line);
 }
 
-function isRunning(child) { return Boolean(child && child.exitCode === null && !child.killed); }
+function isRunning(child) { return Boolean(child && child.exitCode === null && child.signalCode === null && !child.killed); }
 
 async function getPublicState() {
   const settings = await loadSettings();
@@ -256,6 +273,7 @@ async function getPublicState() {
     tunnelClientPath: resolveTunnelClient(false) || '',
     platform: process.platform,
     appVersion: app.getVersion(),
+    serviceRecovery: recovery.snapshot(),
     update: updateState
   };
 }
@@ -703,17 +721,15 @@ async function ensureMetaManagerOnline() {
   throw new Error('Start Meta Manager on this computer first. Its local MCP service must be online.');
 }
 
-async function startTunnel(kind) {
-  if (kind !== 'browser') return startTunnelImpl(kind);
-  if (quitting) return;
-  if (webStarting) return webStarting;
-  const task = (async () => {
-    if (webStopping) await webStopping;
-    if (!quitting && !isRunning(browserProcess)) await startTunnelImpl(kind);
-  })();
-  webStarting = task;
-  try { await task; } finally { if (webStarting === task) webStarting = null; }
-}
+const recovery = createServiceRecovery({
+  running: kind => kind==='local'?isLocalRunning():kind==='browser'?isRunning(browserProcess):isRunning(metaProcess),
+  start: startTunnelImpl,
+  stop: stopTunnelImpl,
+  health: kind=>readTunnelHealth(healthUrlFile(kind)),
+  log: addLog
+});
+function startTunnel(kind) { return kind==='local'&&process.platform==='win32'?startTunnelImpl(kind):recovery.requestStart(kind); }
+function stopTunnel(kind) { return kind==='local'&&process.platform==='win32'?stopTunnelImpl(kind):recovery.requestStop(kind); }
 
 async function startTunnelImpl(kind) {
   const settings = await loadSettings();
@@ -732,6 +748,7 @@ async function startTunnelImpl(kind) {
   if (kind === 'meta' && isRunning(metaProcess)) return;
   if (kind === 'meta') await ensureMetaManagerOnline();
 
+  await fsp.unlink(healthUrlFile(kind)).catch(()=>{});
   const tunnelClient = resolveTunnelClient();
   if (!tunnelClient) throw new Error('tunnel-client executable not found.');
 
@@ -757,6 +774,7 @@ async function startTunnelImpl(kind) {
     ENABLE_WRITE: settings.enableWrite ? 'true' : 'false',
     ENABLE_SHELL: settings.enableShell ? 'true' : 'false',
     FULL_SHELL: settings.fullShell ? 'true' : 'false',
+    AP_COMPANION_CONTROL_DIR: kind === 'browser' && settings.browserCompanion === true ? companionControlDir() : '',
     CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS: settings.browserUsageStatistics ? '0' : '1'
   };
 
@@ -769,6 +787,7 @@ async function startTunnelImpl(kind) {
   }
 
   if (kind === 'local' && process.platform === 'linux') {
+    if (pidAlive(readLocalPid()) || pidAlive(readLocalServerPid())) await stopTunnelImpl('local');
     await fsp.mkdir(app.getPath('userData'), { recursive: true });
 
     const nodeRuntime = resolveNodeRuntime();
@@ -810,7 +829,8 @@ async function startTunnelImpl(kind) {
       'run',
       '--control-plane.tunnel-id', tunnelId,
       '--mcp.server-url', serverUrl,
-      '--health.listen-addr', '127.0.0.1:0'
+      '--health.listen-addr', '127.0.0.1:0',
+      '--health.url-file', healthUrlFile(kind)
     ];
 
     const tunnelLogFd = fs.openSync(localLogPath(), 'a', 0o600);
@@ -856,7 +876,8 @@ async function startTunnelImpl(kind) {
     ...(kind === 'meta'
       ? ['--mcp.server-url', 'http://127.0.0.1:38939/mcp']
       : ['--mcp.command', mcpCommand]),
-    '--health.listen-addr', '127.0.0.1:0'
+    '--health.listen-addr', '127.0.0.1:0',
+    '--health.url-file', healthUrlFile(kind)
   ];
 
   const child = spawn(tunnelClient, args, {
@@ -867,7 +888,7 @@ async function startTunnelImpl(kind) {
   });
 
   if (kind === 'local') localProcess = child;
-  else if (kind === 'browser') browserProcess = child;
+  else if (kind === 'browser') { browserProcess = child; activeCompanionMode=Boolean(env.AP_COMPANION_CONTROL_DIR); }
   else metaProcess = child;
 
   addLog(kind, `Starting tunnel ${tunnelId}...`);
@@ -877,7 +898,7 @@ async function startTunnelImpl(kind) {
   child.on('close', (code, signal) => {
     addLog(kind, `Stopped (code=${code}, signal=${signal || 'none'}).`);
     if (kind === 'local' && localProcess === child) localProcess = null;
-    else if (kind === 'browser' && browserProcess === child) browserProcess = null;
+    else if (kind === 'browser' && browserProcess === child) { browserProcess = null; activeCompanionMode=false; }
     else if (kind === 'meta' && metaProcess === child) metaProcess = null;
     broadcastState();
   });
@@ -885,7 +906,7 @@ async function startTunnelImpl(kind) {
   await broadcastState();
 }
 
-async function stopTunnel(kind) {
+async function stopTunnelImpl(kind) {
   if (kind === 'local' && process.platform === 'win32') {
     await windowsLocal.stop();
     return;
@@ -908,38 +929,23 @@ async function stopTunnel(kind) {
     return;
   }
   if (kind === 'browser') {
-    if (webStopping) return webStopping;
-    const task = (async () => {
-      if (webStarting) await webStarting.catch(() => {});
-      const child = browserProcess;
-      if (!child || child.exitCode !== null) return;
-      addLog('browser', 'Stopping Web MCP process group...');
-      const exit = new Promise(resolve => {
-        if (child.exitCode !== null) return resolve();
-        child.once('close', resolve);
-      });
-      if (process.platform === 'win32') {
-        await new Promise(resolve => {
-          const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
-          killer.once('close', resolve);
-          killer.once('error', resolve);
-        });
-      } else {
-        try { process.kill(-child.pid, 'SIGTERM'); }
-        catch { try { child.kill('SIGTERM'); } catch {} }
-      }
-      await Promise.race([exit, new Promise(resolve => setTimeout(resolve, 3000))]);
-      if (child.exitCode === null) {
-        if (process.platform !== 'win32') {
-          try { process.kill(-child.pid, 'SIGKILL'); } catch {}
-        }
-        await Promise.race([exit, new Promise(resolve => setTimeout(resolve, 1000))]);
-      }
-      if (browserProcess === child) browserProcess = null;
-      await broadcastState();
-    })();
-    webStopping = task;
-    try { await task; } finally { if (webStopping === task) webStopping = null; }
+    const child=browserProcess;
+    if (!child || child.exitCode!==null) return;
+    addLog(kind,'Stopping Web MCP process group...');
+    const exit=new Promise(resolve=>{if(child.exitCode!==null)resolve();else child.once('close',resolve);});
+    if(process.platform==='win32'){
+      await new Promise(resolve=>{const killer=spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{windowsHide:true});killer.once('close',resolve);killer.once('error',resolve);});
+    }else{
+      try{process.kill(-child.pid,'SIGTERM');}catch{try{child.kill('SIGTERM');}catch{}}
+    }
+    await Promise.race([exit,new Promise(r=>setTimeout(r,3000))]);
+    if(child.exitCode===null&&process.platform!=='win32'){
+      try{process.kill(-child.pid,'SIGKILL');}catch{}
+      await Promise.race([exit,new Promise(r=>setTimeout(r,1000))]);
+    }
+    if(child.exitCode===null&&child.signalCode===null)throw Error('Web tunnel did not exit; refusing to start a duplicate.');
+    if(browserProcess===child){browserProcess=null;activeCompanionMode=false;}
+    await broadcastState();
     return;
   }
   if (kind === 'local' && process.platform === 'linux') {
@@ -956,6 +962,9 @@ async function stopTunnel(kind) {
       }
     }
 
+    const deadline=Date.now()+4000;
+    while([tunnelPid,serverPid].some(pidAlive)&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
+    if([tunnelPid,serverPid].some(pidAlive))throw Error('Local MCP did not stop; refusing to spawn duplicates.');
     try { await fsp.unlink(localPidPath()); } catch {}
     try { await fsp.unlink(localServerPidPath()); } catch {}
     await broadcastState();
@@ -974,16 +983,17 @@ async function stopTunnel(kind) {
 
 async function restartAll() {
   const settings = await loadSettings();
-  const localWas = isLocalRunning();
-  const browserWas = isRunning(browserProcess);
-  const metaWas = isRunning(metaProcess);
+  const desired=recovery.snapshot();
+  const localWas = isLocalRunning() || desired.local.wanted;
+  const browserWas = isRunning(browserProcess) || desired.browser.wanted;
+  const metaWas = isRunning(metaProcess) || desired.meta.wanted;
   await stopTunnel('local');
   await stopTunnel('browser');
   await stopTunnel('meta');
   await new Promise(r => setTimeout(r, 800));
-  if (localWas || settings.startLocalOnLaunch) await startTunnel('local');
-  if (browserWas || settings.startBrowserOnLaunch) await startTunnel('browser');
-  if (metaWas || settings.startMetaOnLaunch) await startTunnel('meta');
+  if (localWas) await startTunnel('local');
+  if (browserWas) await startTunnel('browser');
+  if (metaWas) await startTunnel('meta');
 }
 
 function refreshTrayMenu() {
@@ -1113,8 +1123,8 @@ ipcMain.handle('settings:save', async (_e, incoming) => {
   if (new Set(ids).size !== ids.length) throw new Error('Use a different tunnel ID for each service.');
 
   await fsp.mkdir(app.getPath('userData'), { recursive: true });
-  await fsp.writeFile(configPath(), JSON.stringify(settings, null, 2), { mode: 0o600 });
   await storeApiKey(apiKey, settings.rememberApiKey);
+  await fsp.writeFile(configPath(), JSON.stringify(settings, null, 2), { mode: 0o600 });
 
   app.setLoginItemSettings({
     openAtLogin: Boolean(settings.startAtLogin),
@@ -1134,6 +1144,38 @@ ipcMain.handle('local:start', async () => {
 ipcMain.handle('local:stop', async () => {
   await stopTunnel('local');
   return { ok: true };
+});
+ipcMain.handle('companion:setup', async () => {
+  const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Register and open folder'],defaultId:0,cancelId:0,title:'Set up Chrome Companion',message:'Register the local Chrome native messaging host?',detail:'This only registers the companion for your user account. Chrome will still require you to load and approve the extension. No browsing data is sent to a third party.'});
+  if(answer.response!==1)return {cancelled:true};
+  const root=path.join(app.getAppPath(),'bundled','browser-companion');
+  if(!['linux','win32'].includes(process.platform))throw Error('Chrome Companion setup supports Linux and Windows.');
+  const script=path.join(root,process.platform==='win32'?'register-windows.mjs':'register-linux.mjs');
+  const result=await execFileAsync(resolveNodeRuntime(),[script],{encoding:'utf8',windowsHide:true,timeout:10000,maxBuffer:65536});
+  const info=JSON.parse(result.stdout);
+  const folder=path.join(root,'extension');
+  if(path.resolve(info.extension)!==path.resolve(folder))throw Error('Unexpected extension directory.');
+  const error=await shell.openPath(folder);
+  return {extension:folder,extensionId:info.extensionId,opened:!error};
+});
+ipcMain.handle('companion:control', async (_e, action, pageId) => {
+  if (!['status','pause','resume','approve','revoke','takeover','release'].includes(action)) throw Error('Invalid companion action.');
+  if (!isRunning(browserProcess) || !activeCompanionMode) throw Error('Enable Browser Companion, save, and restart Web MCP first.');
+  if (['approve','revoke','takeover','release'].includes(action) && !Number.isSafeInteger(pageId)) throw Error('Select an exact tab.');
+  const controlDir=companionControlDir();
+  if (action==='approve') {
+    const snapshot=JSON.parse(await fsp.readFile(path.join(controlDir,'session.json'),'utf8'));
+    const tab=snapshot.tabs.find(t=>t.pageId===pageId);
+    if (!tab) throw Error('Tab no longer listed. Ask the agent to refresh its tab list.');
+    const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Approve tab'],defaultId:0,cancelId:0,title:'Allow browser access?',message:'Allow Web MCP to read and operate tab '+pageId+' ('+tab.title+')?',detail:'Only this tab is approved. Existing signed-in sessions may be used. Revoke access when finished.'});
+    if(answer.response!==1)return {cancelled:true};
+    const latest=JSON.parse(await fsp.readFile(path.join(controlDir,'session.json'),'utf8'));
+    if(latest.session!==snapshot.session||latest.tabs.find(t=>t.pageId===pageId)?.targetId!==tab.targetId)throw Error('Tab changed during confirmation. Refresh and try again.');
+  }
+  let result;
+  try{result=await execFileAsync(resolveNodeRuntime(),[path.join(app.getAppPath(),'bundled','browser-companion','owner-cli.mjs'),action,...(pageId===undefined?[]:[String(pageId)])],{env:{...process.env,AP_COMPANION_CONTROL_DIR:controlDir},encoding:'utf8',windowsHide:true,timeout:4000,maxBuffer:262144});}
+  catch(e){throw Error(String(e.stderr||e.message||'Companion not ready').split('\n').find(l=>l.startsWith('Error:'))||'Companion not ready.');}
+  return action==='status'?JSON.parse(result.stdout):{message:result.stdout.trim()};
 });
 ipcMain.handle('browser:start', async () => {
   await startTunnel('browser');
@@ -1205,6 +1247,8 @@ app.whenReady().then(async () => {
   if (settings.startMetaOnLaunch) {
     startTunnel('meta').catch(e => addLog('meta', e.message));
   }
+  recoveryTimer=setInterval(()=>recovery.tick().catch(()=>{}),5000);
+  recoveryTimer.unref?.();
   scheduleUpdateChecks();
   try {
     const provision=process.argv.find(arg=>arg.startsWith('--fleet-enroll='));
@@ -1219,6 +1263,8 @@ app.on('before-quit', event => {
   event.preventDefault();
   quitCleanupStarted = true;
   quitting = true;
+  recovery.close();
+  if(recoveryTimer)clearInterval(recoveryTimer);
   if (updateInitialTimer) clearTimeout(updateInitialTimer);
   if (updateCheckTimer) clearInterval(updateCheckTimer);
   (async () => {

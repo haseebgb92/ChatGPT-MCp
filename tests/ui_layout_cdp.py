@@ -28,13 +28,14 @@ const settings={
  localTunnelId:'tunnel_'+ 'a'.repeat(32),browserTunnelId:'tunnel_'+ 'b'.repeat(32),
  metaTunnelId:'tunnel_'+ 'c'.repeat(32),rememberApiKey:true,
  roots:[{name:'Documents',path:'/home/user/Documents',mode:'read-write'},{name:'Downloads',path:'/home/user/Downloads',mode:'read-only'}],
- enableWrite:true,enableShell:true,fullShell:false,browserVision:true,browserUsageStatistics:false,
+ enableWrite:true,enableShell:true,fullShell:false,browserCompanion:true,browserVision:true,browserUsageStatistics:false,
  startAtLogin:true,startLocalOnLaunch:true,startBrowserOnLaunch:true,
  startMetaOnLaunch:true,automaticUpdateChecks:true
 };
 const state={settings,hasApiKey:true,localRunning:true,browserRunning:true,metaRunning:true,logs:['[local] Connected','[web] Ready','[meta] Connected'],platform:'linux',appVersion:'0.2.13',tunnelClientPath:'/usr/bin/tunnel-client',
  update:{status:'up-to-date',currentVersion:'0.2.13',latestVersion:'0.2.13',message:'You are up to date.'}};
 const noop=async()=>({ok:true});
+window.__companion={session:'fixture',paused:false,tabs:[{pageId:1,title:'private.test',agentCreated:false,approved:false,revoked:false,humanPaused:false,monitor:'not-started'},{pageId:2,title:'shop.test',agentCreated:true,approved:false,revoked:false,humanPaused:false,monitor:'ready'}]};
 window.__peerState={name:'Haseeb PC',tailscaleIp:'100.71.95.57',port:44176,running:true,
  peers:[{id:'trusted-test',name:'Trusted test PC',ip:'100.90.90.90'}],sharingScreen:false,
  controlAllowed:false,controlMode:'off',controlPeerId:null,controlPeerName:null,controlExpiresAt:null};
@@ -45,6 +46,7 @@ window.bridge={
  chooseFolder:async()=>({path:'/home/user/Other',writable:true}),
  listMountedDrives:async()=>[],
  inspectFolder:async()=>({path:'/home/user/Other',writable:true}),
+ companionControl:async(action,id)=>{const s=window.__companion;const t=s.tabs.find(t=>t.pageId===id);if(action==='approve'){t.approved=true;t.revoked=false}if(action==='revoke'){t.approved=false;t.revoked=true}if(action==='takeover')t.humanPaused=true;if(action==='release')t.humanPaused=false;if(action==='pause')s.paused=true;if(action==='resume')s.paused=false;return JSON.parse(JSON.stringify(s));},
  startLocal:noop,stopLocal:noop,startBrowser:noop,stopBrowser:noop,startMeta:noop,stopMeta:noop,restartAll:noop,
  checkForUpdates:async()=>state.update,downloadUpdate:noop,installUpdate:noop,
  previewDiagnostics:async()=> 'No issues.',copyDiagnostics:noop,reportDiagnostics:noop,
@@ -119,7 +121,7 @@ async def main():
                 if tab in ('overview','peers'):
                     print('LAYOUT',width,tab,json.dumps(details))
             if width in (1152,390):
-                for tabname in ('connections','peers','settings'):
+                for tabname in ('connections','browser','peers','settings'):
                     await client.eval(f"document.querySelector('#tab-{tabname}').click();")
                     shot_tab=await client.call('Page.captureScreenshot',{'format':'png','captureBeyondViewport':False})
                     from io import BytesIO
@@ -150,6 +152,33 @@ async def main():
         assert saved['name']=='settings' and not saved['dirty'] and 'save' in saved['actions']
         await client.eval("document.querySelector('#tab-connections').click();")
         await client.call('Page.captureScreenshot',{'format':'png'})
+        # Actual Browser Companion renderer, with deterministic local IPC fixture.
+        await client.eval("document.querySelector('#tab-browser').click();")
+        await asyncio.sleep(.25)
+        await client.eval("document.querySelector('#companionRefresh').click();")
+        await asyncio.sleep(.1)
+        private=await client.eval("({status:document.querySelector('#companionStatus').textContent,approve:!document.querySelector('#companionApprove').disabled,takeover:document.querySelector('#companionTakeover').disabled})")
+        assert private['status']=='1 managed tab · Ready' and private['approve'] and private['takeover'],private
+        await client.eval("document.querySelector('#companionTabs').value='2';document.querySelector('#companionTabs').dispatchEvent(new Event('change'));document.querySelector('#companionTakeover').click();")
+        await asyncio.sleep(.1)
+        took=await client.eval("({detail:document.querySelector('#companionTabDetail').textContent,release:!document.querySelector('#companionRelease').disabled,takeover:document.querySelector('#companionTakeover').disabled,dirty:!document.querySelector('#topSave').hidden})")
+        assert took['release'] and took['takeover'] and not took['dirty'],took
+        await client.eval("document.querySelector('#companionRelease').click();")
+        await asyncio.sleep(.1)
+        assert await client.eval("!document.querySelector('#companionTakeover').disabled && document.querySelector('#companionRelease').disabled")
+        await client.eval("document.querySelector('#companionPause').click();")
+        await asyncio.sleep(.1)
+        assert await client.eval("document.querySelector('#companionBadge').textContent==='Paused'&&!document.querySelector('#companionResume').disabled")
+        await client.eval("document.querySelector('#companionResume').click();")
+        await asyncio.sleep(.1)
+        assert await client.eval("document.querySelector('#companionBadge').textContent==='Connected'")
+        await client.eval("document.querySelector('#companionTabs').value='1';document.querySelector('#companionTabs').dispatchEvent(new Event('change'));document.querySelector('#companionApprove').click();")
+        await asyncio.sleep(.1)
+        assert await client.eval("!document.querySelector('#companionRevoke').disabled")
+        await client.eval("document.querySelector('#companionRevoke').click();")
+        await asyncio.sleep(.1)
+        assert await client.eval("document.querySelector('#companionTakeover').disabled&&!document.querySelector('#companionApprove').disabled")
+        print('BROWSER COMPANION RENDERER CONTROLS PASSED')
         # Persistent control must grant only the selected peer, show the global banner, and revoke across tabs.
         await client.eval("window.confirm=()=>true; document.querySelector('#tab-peers').click(); document.querySelector('#peerGrantDuration').value='until-revoked'; document.querySelector('#peerGrantControl').click();")
         await asyncio.sleep(.25)

@@ -173,6 +173,14 @@
 </div>
 <p class="soft-note">For automatic browser control, Chrome remote debugging must be enabled at <b>chrome://inspect/#remote-debugging</b>.</p>
 </article>
+<article class="card companion-card">
+<div class="card-head"><div><h2>Browser Companion</h2><p>Watch agent activity without giving up your own mouse or keyboard.</p></div><span class="status-pill" id="companionBadge">Preview</span></div>
+<div class="companion-head"><p id="companionStatus" role="status">Enable the preview in Settings and restart Web MCP.</p><button id="companionRefresh" class="outline-btn" type="button">Refresh</button></div>
+<div class="companion-toolbar"><div><label for="companionTabs">Browser tab</label><select id="companionTabs" aria-label="Browser tab"><option value="">No tabs listed</option></select></div><div class="companion-actions"><button class="outline-btn" id="companionApprove" type="button" disabled>Approve</button><button class="outline-btn" id="companionRevoke" type="button" disabled>Revoke</button></div></div>
+<div class="companion-actions"><button class="primary-btn" id="companionTakeover" type="button" disabled>Take over tab</button><button class="outline-btn" id="companionRelease" type="button" disabled>Return to AI</button><button class="outline-btn" id="companionPause" type="button" disabled>Pause all</button><button class="outline-btn" id="companionResume" type="button" disabled>Resume all</button></div>
+<p id="companionTabDetail" class="soft-note">Tab control is local and explicit. The optional Chrome extension adds native grouping and quick controls. Pause does not cancel an action already executing.</p>
+<div class="companion-actions"><button class="outline-btn" id="companionSetup" type="button">Set up Chrome extension</button><button class="text-btn" data-go="settings" type="button">Configure preview</button></div><p id="companionSetupResult" class="soft-note" role="status" hidden></p>
+</article>
 <div class="browser-guides">
 <article class="card">
 <span class="section-overline">BROWSER SETUP</span>
@@ -344,6 +352,7 @@
 <label class="toggle-line"><input id="enableWrite" type="checkbox"/> Create and write files</label>
 <label class="toggle-line"><input id="enableShell" type="checkbox"/> Terminal tool</label>
 <label class="toggle-line danger"><input id="fullShell" type="checkbox"/> Full shell access</label>
+<label class="toggle-line"><input id="browserCompanion" type="checkbox"/> Browser Companion (preview · restart Web MCP after saving)</label>
 <label class="toggle-line"><input id="browserVision" type="checkbox"/> Browser coordinate / vision tools</label>
 <label class="toggle-line"><input id="browserUsageStatistics" type="checkbox"/> Chrome MCP usage statistics</label>
 <label class="toggle-line"><input id="startAtLogin" type="checkbox"/> Start MCP Bridge when I sign in</label>
