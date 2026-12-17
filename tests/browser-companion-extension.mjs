@@ -6,6 +6,7 @@ import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {puppeteer} from '../node_modules/chrome-devtools-mcp/build/src/third_party/index.js';
 import {atomic,currentState} from '../bundled/browser-companion/control-state.mjs';
+import setup from '../src/companion-setup.js';
 const root=mkdtempSync(join(tmpdir(),'ap-extension-test-'));
 const config=join(root,'config'),profile=join(root,'chrome-profile'),control=join(config,'chatgpt-mcp-bridge','browser-companion');
 mkdirSync(control,{recursive:true,mode:0o700});
@@ -42,7 +43,9 @@ try{
  const entries=[personal,a,b,existing].map((p,i)=>({pageId:i+1,targetId:p.target()._targetId,agentCreated:i===1||i===2,title:['private.test','shop.test','wp.test','approved.test'][i],monitor:i?'ready':'not-started'}));
  atomic(control,'session.json',{session,pid:process.pid,tabs:entries});
  atomic(control,'approval.json',{session,targets:[entries[3].targetId],revoked:[]});
- const installed=await browser.installExtension(reg.extension);
+ const prepared=setup.prepareExtension(reg.extension,join(config,'chatgpt-mcp-bridge'));
+ assert.equal(prepared.extensionId,reg.extensionId);
+ const installed=await browser.installExtension(prepared.extension);
  check('real Chrome MV3 extension loaded with stable ID',installed===reg.extensionId);
  const target=await browser.waitForTarget(t=>t.type()==='service_worker'&&t.url().includes(reg.extensionId),{timeout:15000});
  const worker=await target.worker();

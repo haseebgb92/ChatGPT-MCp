@@ -179,7 +179,15 @@
 <div class="companion-toolbar"><div><label for="companionTabs">Browser tab</label><select id="companionTabs" aria-label="Browser tab"><option value="">No tabs listed</option></select></div><div class="companion-actions"><button class="outline-btn" id="companionApprove" type="button" disabled>Approve</button><button class="outline-btn" id="companionRevoke" type="button" disabled>Revoke</button></div></div>
 <div class="companion-actions"><button class="primary-btn" id="companionTakeover" type="button" disabled>Take over tab</button><button class="outline-btn" id="companionRelease" type="button" disabled>Return to AI</button><button class="outline-btn" id="companionPause" type="button" disabled>Pause all</button><button class="outline-btn" id="companionResume" type="button" disabled>Resume all</button></div>
 <p id="companionTabDetail" class="soft-note">Tab control is local and explicit. The optional Chrome extension adds native grouping and quick controls. Pause does not cancel an action already executing.</p>
-<div class="companion-actions"><button class="outline-btn" id="companionSetup" type="button">Set up Chrome extension</button><button class="text-btn" data-go="settings" type="button">Configure preview</button></div><p id="companionSetupResult" class="soft-note" role="status" hidden></p>
+<section class="companion-install" aria-labelledby="companionInstallTitle">
+<h3 id="companionInstallTitle">Install Chrome extension</h3>
+<p class="soft-note">Copy prepares the extension and registers its local connection. No administrator access required.</p>
+<label for="companionExtensionPath">Extension folder on this computer</label>
+<div class="companion-path-row"><input id="companionExtensionPath" type="text" readonly spellcheck="false" placeholder="Detecting folder…" /><button class="outline-btn" id="companionCopyPath" type="button">Copy path</button></div>
+<div class="companion-actions"><button class="primary-btn" id="companionSetup" type="button">Prepare &amp; open Chrome</button><button class="outline-btn" id="companionOpenExtensions" type="button">Open Chrome Extensions</button></div>
+<p class="soft-note">In Chrome, turn on Developer mode → Load unpacked → paste the copied folder path. Chrome 120 or newer is required. If already installed from another folder, replace the old unpacked copy.</p>
+<p id="companionSetupResult" class="soft-note" role="status" aria-live="polite" hidden></p>
+</section>
 </article>
 <div class="browser-guides">
 <article class="card">

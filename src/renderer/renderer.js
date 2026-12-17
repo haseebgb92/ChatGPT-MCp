@@ -439,12 +439,24 @@ for(const [id,action] of [['companionApprove','approve'],['companionRevoke','rev
 document.addEventListener('bridge:tabchange',e=>{if(e.detail?.to==='browser')companionAction('status');});
 renderCompanionButtons();
 
-$('companionSetup').onclick=async()=>{
- const button=$('companionSetup'),result=$('companionSetupResult');button.disabled=true;
+const companionPath=$('companionExtensionPath');
+const setupButtons=['companionSetup','companionCopyPath','companionOpenExtensions'];
+async function showExtensionPath(){
+ try{companionPath.value=await window.bridge.companionExtensionPath();}
+ catch(e){companionPath.placeholder='Folder unavailable';}
+}
+void showExtensionPath();
+async function extensionSetupAction(action){
+ const result=$('companionSetupResult');
+ for(const id of setupButtons)$(id).disabled=true;
+ result.hidden=false;result.textContent=action==='open'?'Opening Chrome Extensions…':'Preparing extension…';
  try{
-  const info=await window.bridge.companionSetup();
-  if(info.cancelled)return;
-  result.hidden=false;result.textContent='Host registered. In Chrome, open chrome://extensions, enable Developer mode, then choose Load unpacked and select: '+info.extension;
- }catch(e){result.hidden=false;result.textContent=e.message||'Extension setup failed.';}
- finally{button.disabled=false;}
-};
+  const info=await (action==='copy'?window.bridge.companionCopyPath():action==='open'?window.bridge.companionOpenExtensions():window.bridge.companionSetup());
+  if(info.extension)companionPath.value=info.extension;
+  result.textContent=(info.warning?info.warning+' ':'')+(action==='open'?(info.opened?'Chrome Extensions opened.':'Open chrome://extensions in Chrome.'):action==='copy'?'Extension ready. Folder path copied.':'Extension ready and folder path copied.'+(info.opened?' Chrome Extensions opened.':''))+' Enable Developer mode, click Load unpacked and paste the folder.';
+ }catch(e){result.textContent=e.message||'Extension setup failed.';}
+ finally{for(const id of setupButtons)$(id).disabled=false;}
+}
+$('companionCopyPath').onclick=()=>extensionSetupAction('copy');
+$('companionOpenExtensions').onclick=()=>extensionSetupAction('open');
+$('companionSetup').onclick=()=>extensionSetupAction('setup');

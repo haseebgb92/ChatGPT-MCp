@@ -18,6 +18,13 @@ try{
  await click('#tab-browser');
  await wait(()=>page.evaluate(()=>document.querySelector('#companionStatus').textContent==='1 managed tab · Ready'),'initial state');
  check('browser controls visible in Browser panel',await page.evaluate(()=>!document.querySelector('#panel-browser').hidden&&document.querySelector('#companionTabs').options.length===2));
+ await wait(()=>page.evaluate(()=>document.querySelector('#companionExtensionPath').value.endsWith('/chrome-extension')),'extension path');
+ check('extension path is shown as a read-only field',await page.evaluate(()=>document.querySelector('#companionExtensionPath').readOnly));
+ await click('#companionCopyPath');await wait(()=>page.evaluate(()=>document.querySelector('#companionSetupResult').textContent.includes('Folder path copied')),'copy path');
+ check('copy path confirms preparation',await page.evaluate(()=>!document.querySelector('#companionCopyPath').disabled));
+ await click('#companionOpenExtensions');await wait(()=>page.evaluate(()=>document.querySelector('#companionSetupResult').textContent.includes('Chrome Extensions opened')),'open extensions');
+ await click('#companionSetup');await wait(()=>page.evaluate(()=>document.querySelector('#companionSetupResult').textContent.includes('Extension ready and folder path copied')),'guided setup');
+ check('guided setup confirms path and Chrome opening',await page.evaluate(()=>document.querySelector('#companionSetupResult').textContent.includes('Chrome Extensions opened')));
  check('private tab requires approval',await page.evaluate(()=>!document.querySelector('#companionApprove').disabled&&document.querySelector('#companionTakeover').disabled));
  await page.evaluate(()=>{const s=document.querySelector('#companionTabs');s.value='2';s.dispatchEvent(new Event('change'));});
  await click('#companionTakeover');

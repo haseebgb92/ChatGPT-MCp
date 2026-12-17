@@ -322,3 +322,10 @@ select:focus,input:focus{outline:2px solid #bfd1ff;outline-offset:1px}
 .companion-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .companion-card .soft-note{margin:12px 0 6px}
 @media(max-width:560px){.companion-head{align-items:flex-start}.companion-toolbar{align-items:stretch}.companion-actions{gap:6px}.companion-actions button{flex:1 1 auto}}
+
+.companion-install{margin-top:20px;padding-top:16px;border-top:1px solid var(--border,#e5e7eb);min-width:0}
+.companion-install h3{margin:0;font-size:15px}
+.companion-install label{display:block;margin:12px 0 6px}
+.companion-path-row{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;margin-bottom:10px}
+.companion-path-row input{flex:1 1 200px;min-width:0;max-width:100%;font-family:ui-monospace,monospace;font-size:12px}
+.companion-install .soft-note{overflow-wrap:anywhere}

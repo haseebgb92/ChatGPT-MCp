@@ -41,6 +41,13 @@ try{
  assert.deepEqual(readFileSync(keyFile),opaque);
  console.log('PASS unrelated settings preserve temporarily unreadable encrypted key');
  assert.ok(await page.evaluate(()=>typeof window.bridge.companionSetup==='function'));
+ const copied=await page.evaluate(()=>window.bridge.companionCopyPath());
+ assert.equal(copied.extension,join(data,'chrome-extension'));
+ assert.equal(await page.evaluate(()=>window.bridge.companionExtensionPath()),copied.extension);
+ assert.ok(JSON.parse(readFileSync(join(copied.extension,'manifest.json'),'utf8')).manifest_version===3);
+ assert.ok(JSON.parse(readFileSync(join(config,'google-chrome','NativeMessagingHosts','com.advertpreneur.browser_companion.json'),'utf8')).allowed_origins.includes('chrome-extension://'+copied.extensionId+'/'));
+ console.log('PASS real packaged copy path prepares extension and registers native host in isolated user folder');
+
  await page.evaluate(async (fixture)=>window.bridge.saveSettings({apiKey:'fixture-only-not-a-real-key',rememberApiKey:false,customTunnelClient:fixture,browserTunnelId:'tunnel_'+'a'.repeat(32),startAtLogin:false,automaticUpdateChecks:false}),fakeTunnel);
  await page.evaluate(()=>window.bridge.startBrowser());
  const ids=()=>{try{return readFileSync(join(root,'fixture-pids'),'utf8').trim().split('\n').filter(Boolean).map(Number);}catch{return []}};
@@ -54,7 +61,7 @@ try{
  assert.equal(ids().length,2);
  assert.equal(await page.evaluate(async()=>(await window.bridge.getState()).browserRunning),false);
  console.log('PASS deliberate stop is respected by recovery watchdog');
- console.log('RESULT 6 packaged application checks passed');
+ console.log('RESULT 7 packaged application checks passed');
 }finally{
  await browser?.disconnect().catch(()=>{});
  if(app&&app.exitCode===null){app.kill('SIGTERM');await Promise.race([new Promise(r=>app.once('exit',r)),new Promise(r=>setTimeout(r,2500))]);if(app.exitCode===null)app.kill('SIGKILL');}

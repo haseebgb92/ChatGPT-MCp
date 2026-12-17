@@ -12,7 +12,7 @@ Opt-in preview built on the existing Chrome DevTools MCP 1.10.1. Core browser co
 - Preview is off by default; legacy mode retains ordinary Chrome DevTools MCP behavior.
 
 ## Optional Chrome extension (Linux and Windows)
-Enable Browser Companion in Settings, save, and restart only Web MCP. Open **Browser → Set up Chrome extension** and confirm the local host registration. Then open Chrome at `chrome://extensions`, enable Developer mode, and choose **Load unpacked** with the supplied extension folder. For manual Linux registration, run:
+Enable Browser Companion in Settings, save, and restart only Web MCP. Open **Browser → Install Chrome extension**. The exact user-specific extension folder is displayed. **Copy path** validates and copies the bundled extension, registers the local native host and copies the folder path. **Prepare & open Chrome** also opens Chrome Extensions. Enable Developer mode, click **Load unpacked**, and paste the copied folder. For manual Linux registration, run:
 ```sh
 "/opt/MCP Bridge/resources/node-runtime/node" "/opt/MCP Bridge/resources/app/bundled/browser-companion/register-linux.mjs"
 ```

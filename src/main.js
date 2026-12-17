@@ -14,6 +14,7 @@ const { createMaster, createAgent, endpoint, saveAtomic, certificateTrust } = re
 const { createServiceRecovery } = require('./service-recovery');
 const { readTunnelHealth } = require('./tunnel-health');
 const { createCloudflareTunnel } = require('./cloudflare-tunnel');
+const {extensionPath,prepareExtension,openExtensions}=require('./companion-setup');
 
 const stableUserData = path.join(app.getPath('appData'), 'chatgpt-mcp-bridge');
 app.setPath('userData', stableUserData);
@@ -1145,19 +1146,32 @@ ipcMain.handle('local:stop', async () => {
   await stopTunnel('local');
   return { ok: true };
 });
-ipcMain.handle('companion:setup', async () => {
-  const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Register and open folder'],defaultId:0,cancelId:0,title:'Set up Chrome Companion',message:'Register the local Chrome native messaging host?',detail:'This only registers the companion for your user account. Chrome will still require you to load and approve the extension. No browsing data is sent to a third party.'});
-  if(answer.response!==1)return {cancelled:true};
-  const root=path.join(app.getAppPath(),'bundled','browser-companion');
+// Explicit setup/copy actions may prepare our own files and register our local host.
+async function prepareCompanionForUser(){
   if(!['linux','win32'].includes(process.platform))throw Error('Chrome Companion setup supports Linux and Windows.');
+  const root=path.join(app.getAppPath(),'bundled','browser-companion');
+  const folder=path.join(root,'extension');
+  const prepared=prepareExtension(folder,app.getPath('userData'));
   const script=path.join(root,process.platform==='win32'?'register-windows.mjs':'register-linux.mjs');
   const result=await execFileAsync(resolveNodeRuntime(),[script],{encoding:'utf8',windowsHide:true,timeout:10000,maxBuffer:65536});
   const info=JSON.parse(result.stdout);
-  const folder=path.join(root,'extension');
-  if(path.resolve(info.extension)!==path.resolve(folder))throw Error('Unexpected extension directory.');
-  const error=await shell.openPath(folder);
-  return {extension:folder,extensionId:info.extensionId,opened:!error};
-});
+  if(path.resolve(info.extension)!==path.resolve(folder)||prepared.extensionId!==info.extensionId)throw Error('Native host identity mismatch.');
+  clipboard.writeText(prepared.extension);
+  return prepared;
+}
+let companionSetupBusy=false;
+async function runCompanionSetup(openChrome){
+  if(companionSetupBusy)throw Error('Extension preparation is already running.');
+  companionSetupBusy=true;
+  try{
+    const prepared=await prepareCompanionForUser();
+    return openChrome?{...prepared,...await openExtensions()}:prepared;
+  }finally{companionSetupBusy=false;}
+}
+ipcMain.handle('companion:extension-path',()=>extensionPath(app.getPath('userData')));
+ipcMain.handle('companion:copy-path',()=>runCompanionSetup(false));
+ipcMain.handle('companion:open-extensions',()=>openExtensions());
+ipcMain.handle('companion:setup',()=>runCompanionSetup(true));
 ipcMain.handle('companion:control', async (_e, action, pageId) => {
   if (!['status','pause','resume','approve','revoke','takeover','release'].includes(action)) throw Error('Invalid companion action.');
   if (!isRunning(browserProcess) || !activeCompanionMode) throw Error('Enable Browser Companion, save, and restart Web MCP first.');
