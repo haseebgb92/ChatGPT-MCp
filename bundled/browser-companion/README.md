@@ -1,11 +1,11 @@
-# Advertpreneur Browser Companion — 0.3.1
+# Advertpreneur Browser Companion — 0.3.2
 
 Opt-in preview built on the existing Chrome DevTools MCP 1.10.1. Core browser control does not require an extension; the optional Manifest V3 Chrome extension adds native tab groups, per-tab badges, an in-browser popup and pause-on-switch.
 
 ## Core behavior
 - New agent tabs open in the background. Page IDs identify exact targets, not URLs or tab titles.
 - Existing tabs require an explicit owner grant. The agent cannot close an owner-approved pre-existing tab. Revocation also works on agent-created tabs.
-- A pointer-transparent Shadow DOM cursor uses Web Animations API; actual input is CDP, not OS mouse/keyboard input. The cursor stays at its last position when idle and is restored on normal navigation. An amber marker indicates manual control. During owner-controlled navigation the bridge does not reinject the cursor into the new document; the native badge remains and the cursor is restored on release.
+- A pointer-transparent Shadow DOM cursor uses Web Animations API; actual input is CDP, not OS mouse/keyboard input. Cursor travel uses a restrained curved visual path, distance-based 170–680ms non-bouncing easing with no decorative click ripple. The cursor stays at its last position when idle and is restored on normal navigation. An amber marker indicates manual control. During owner-controlled navigation the bridge does not reinject the cursor into the new document; the native badge remains and the cursor is restored on release.
 - Human pointer/keyboard/wheel gestures between agent input actions pause only that managed tab. The listener sends no key values or coordinates. Browser events during CDP input cannot always be distinguished from physical input; use explicit Take over before sensitive interactions. Pause stops subsequent tool calls, not an already executing action.
 - Owner controls are under Browser in the desktop app: refresh, approve, revoke, take over, return to AI, pause all, resume all. The preview toggle is under Settings and requires restarting Web MCP after saving.
 - Global resume does not release individual takeover locks. Process restart invalidates existing grants; the owner can reauthorize surviving tabs. No automatic action replay.

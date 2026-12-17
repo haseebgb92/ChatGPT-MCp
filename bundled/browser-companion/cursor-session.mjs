@@ -55,10 +55,6 @@ export async function moveCursor(page,point){
  e.point=point;
  return paint(e);
 }
-export function pulseCursor(page){
- const e=entries.get(page.pptrPage);
- if(e&&modeOf(e)==='active')void paint(e,{ripple:true,instant:true});
-}
 export async function refreshCursor(page){
  const e=entries.get(page.pptrPage);if(e)await sync(e);
 }

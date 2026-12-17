@@ -1,5 +1,5 @@
 import {deny, requireRunning, publishTabs, isApproved, isRevoked, isHumanPaused, markHuman, cursorControlMode} from './ap-owner-control.mjs';
-import {attachCursor,moveCursor,pulseCursor,refreshCursor} from './ap-cursor-session.mjs';
+import {attachCursor,moveCursor,refreshCursor} from './ap-cursor-session.mjs';
 import {watchPage,monitorStatus} from './ap-interaction.mjs';
 /* Staged, opt-in browser companion. No OS input or credential collection. */
 export const enabled=Boolean(process.env.AP_COMPANION_CONTROL_DIR);
@@ -40,6 +40,7 @@ export {requireRunning,deny};
 const pointerTools = new Set(['click','click_at','hover','fill','drag','upload_file']);
 export async function showCursor(page, name, params) {
   if (!enabled || !pointerTools.has(name)) return;
+  const deadline=Date.now()+1100;
   const work = async () => {
     let point;
     if (name === 'click_at') point = {x:params.x,y:params.y};
@@ -52,20 +53,17 @@ export async function showCursor(page, name, params) {
         if (b) point = {x:b.x+b.width/2,y:b.y+b.height/2};
       } finally { await handle.dispose(); }
     }
-    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    if (Date.now()+250>=deadline || !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
     const duration=await moveCursor(page,point);
     // Bounded wait aligns click with visible movement. Reduced motion is immediate.
-    if(duration>0 && ['click','click_at','hover','fill'].includes(name))
-      await new Promise(resolve=>setTimeout(resolve,Math.min(180,duration)));
+    if(duration>0)
+      await new Promise(resolve=>setTimeout(resolve,Math.min(duration+20,Math.max(0,deadline-Date.now()))));
   };
   // Cursor is cosmetic. Never let an unavailable overlay block real automation.
   let timer;
-  try { await Promise.race([work(),new Promise(resolve=>{timer=setTimeout(resolve,350)})]); }
+  try { await Promise.race([work(),new Promise(resolve=>{timer=setTimeout(resolve,1100)})]); }
   catch {} finally { clearTimeout(timer); }
 }
 
-export async function finishCursor(page,name){
- if(!enabled||!['click','click_at'].includes(name))return;
- // Pure feedback; never hold the tool lock waiting for cosmetic effects.
- pulseCursor(page);
-}
+// Keep upstream patch hook compatible; clicks need no separate animation.
+export async function finishCursor(){}

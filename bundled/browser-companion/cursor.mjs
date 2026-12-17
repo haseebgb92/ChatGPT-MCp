@@ -14,32 +14,48 @@ export function renderCursor(p) {
   svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('width','32');svg.setAttribute('height','32');
   const shape=document.createElementNS(svg.namespaceURI,'path');
   shape.setAttribute('d','M4 3 L4 25 L10 19 L16 29 L20 26 L14 16 L25 16 Z');shape.setAttribute('fill','#6758ee');shape.setAttribute('stroke','white');shape.setAttribute('stroke-width','1.6');svg.append(shape);cursor.append(svg);
-  const ripple=document.createElement('div');ripple.style.cssText='position:absolute;left:-9px;top:-10px;width:26px;height:26px;border:2px solid #6758ee;border-radius:50%;pointer-events:none;opacity:0;box-sizing:border-box;';
-  cursor.append(ripple);
   const label=document.createElement('span');label.style.cssText='position:absolute;left:23px;top:24px;padding:3px 6px;border-radius:5px;background:#6758ee;color:white;font:600 10px/1.4 system-ui,sans-serif;white-space:nowrap;pointer-events:none;';
   cursor.append(label);root.append(cursor);document.documentElement.append(host);
  }
  const c=host.shadowRoot?.firstElementChild;if(!c)return 0;
- const shape=c.querySelector('path'),ripple=c.children[1],label=c.children[2];
+ const shape=c.querySelector('path'),label=c.querySelector('span');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  if(p.mode||!host.dataset.mode){
   p.mode=p.mode||'active';host.dataset.mode=p.mode;
   const paused=p.mode!=='active',color=paused?'#a16207':'#6758ee';
   shape?.setAttribute('fill',color);label.textContent=paused?(p.mode==='human'?'Your control':'AI paused'):'AI';
   label.style.background=color;
-  if(paused){c.getAnimations().forEach(a=>a.cancel());ripple.getAnimations().forEach(a=>a.cancel());}
+  if(paused){const current=getComputedStyle(c).transform;c.getAnimations().forEach(a=>a.cancel());if(current!=='none')c.style.transform=current;return 0;}
  }
- if(p.ripple){if(host.dataset.mode==='active'&&!reduced){ripple.getAnimations().forEach(a=>a.cancel());ripple.animate([{transform:'scale(.45)',opacity:.85},{transform:'scale(1.4)',opacity:0}],{duration:240,easing:'ease-out'});}return 0;}
+ if(p.ripple)return 0; // No decorative click effect.
  if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return 0;
  const x=Math.max(4,Math.min(innerWidth-4,p.x))-4;
  const y=Math.max(3,Math.min(innerHeight-4,p.y))-3;
  const next='translate3d('+x+'px,'+y+'px,0)';
+ // This is a presentation-only trajectory. The browser click still uses
+ // its original, exact coordinates; no intermediate input events are sent.
  const prev=getComputedStyle(c).transform;
- const from=prev==='none'?'translate3d('+Math.max(0,x-32)+'px,'+Math.max(0,y-18)+'px,0)':prev;
- let distance=40;
- if(prev!=='none')try{const m=new DOMMatrixReadOnly(prev);distance=Math.hypot(x-m.m41,y-m.m42);}catch{}
- const duration=reduced||p.instant||host.dataset.mode!=='active'||document.hidden?0:Math.round(Math.min(180,Math.max(70,55+distance*.15)));
+ let sx=Math.max(0,x-32),sy=Math.max(0,y-18);
+ if(prev!=='none')try{const m=new DOMMatrixReadOnly(prev);sx=m.m41;sy=m.m42;}catch{}
+ const dx=x-sx,dy=y-sy,distance=Math.hypot(dx,dy);
+ const duration=reduced||p.instant||host.dataset.mode!=='active'||document.hidden||distance<2?0:Math.round(Math.min(680,Math.max(170,150+distance*.5)));
  c.getAnimations().forEach(a=>a.cancel());c.style.transform=next;c.style.opacity='1';
- if(duration)c.animate([{transform:from},{transform:next}],{duration,easing:'cubic-bezier(.18,.72,.22,1)'});
+ if(duration){
+  // A shallow quadratic arc, bent toward the viewport interior. Bound the
+  // control point so the arrow remains on-screen. Short moves need no arc.
+  const nx=-dy/distance,ny=dx/distance;
+  const mx=(sx+x)/2,my=(sy+y)/2;
+  const side=(innerWidth/2-mx)*nx+(innerHeight/2-my)*ny>=0?1:-1;
+  const bend=distance<20?0:Math.min(42,distance*.055);
+  const cx=Math.max(0,Math.min(innerWidth-8,mx+nx*side*2*bend));
+  const cy=Math.max(0,Math.min(innerHeight-7,my+ny*side*2*bend));
+  const frames=Array.from({length:25},(_,i)=>{
+   const t=i/24,u=1-t;
+   const px=u*u*sx+2*u*t*cx+t*t*x;
+   const py=u*u*sy+2*u*t*cy+t*t*y;
+   return {offset:t,transform:'translate3d('+px+'px,'+py+'px,0)'};
+  });
+  c.animate(frames,{duration,easing:'ease-in-out'});
+ }
  return duration;
 }

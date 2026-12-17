@@ -233,7 +233,7 @@ jobs:
     name: Publish GitHub release
     if: >-
       startsWith(github.ref, 'refs/tags/v') ||
-      (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release v0.3.1: Persistent cursor and manual handoff')
+      (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release v0.3.2: Refined cursor motion')
     needs: build
     runs-on: ubuntu-latest
 
@@ -261,7 +261,7 @@ jobs:
           body_path: RELEASE_NOTES.md
           prerelease: ${{ contains(github.ref_name, '-rc.') }}
           make_latest: ${{ contains(github.ref_name, '-rc.') && 'false' || 'true' }}
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.3.1' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.3.2' }}
           target_commitish: ${{ github.sha }}
           files: |
             release-assets/*.deb

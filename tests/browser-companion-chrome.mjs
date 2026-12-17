@@ -75,7 +75,13 @@ try {
  const visible=await call('click_at',{pageId:aid,x:150,y:120});assert.ok(!visible.isError,display(visible));
  check('visible cursor overlay and no pointer interception',await pa.evaluate(()=>{const host=document.getElementById('advertpreneur-agent-cursor-v1');return !!host&&getComputedStyle(host).pointerEvents==='none'&&!!host.shadowRoot?.firstElementChild}));
  check('visible click remains functional',await pa.evaluate(()=>document.body.dataset.clicked)==='2');
+ await pa.evaluate(()=>document.querySelector('button').addEventListener('click',e=>{
+  const c=document.getElementById('advertpreneur-agent-cursor-v1').shadowRoot.firstElementChild;
+  const m=new DOMMatrixReadOnly(getComputedStyle(c).transform);
+  document.body.dataset.cursorClickDistance=String(Math.hypot(m.m41+4-e.clientX,m.m42+3-e.clientY));
+ },{once:true}));
  const moved=await call('click_at',{pageId:aid,x:210,y:125});assert.ok(!moved.isError,display(moved));
+ check('actual click follows visible cursor arrival',await pa.evaluate(()=>Number(document.body.dataset.cursorClickDistance)<3));
  check('cursor has animation and correct destination',await pa.evaluate(()=>{const cursor=document.getElementById('advertpreneur-agent-cursor-v1')?.shadowRoot?.firstElementChild;return !!cursor&&cursor.style.transform.includes('206px')}));
  await new Promise(r=>setTimeout(r,2200));
  check('cursor remains visible after idle',await waitCursor(pa,s=>s?.opacity==='1'&&s.transform.includes('206px')));
