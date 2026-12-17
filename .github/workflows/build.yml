@@ -185,6 +185,9 @@ jobs:
         shell: bash
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
+          # Configure the unpacked test copy just as the DEB installer does.
+          sudo chown root:root dist/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 dist/linux-unpacked/chrome-sandbox
           xvfb-run -a node tests/browser-companion-package.mjs
 
       - name: Browser Companion native messaging (Windows)
