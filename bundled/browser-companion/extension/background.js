@@ -3,7 +3,7 @@
 const HOST='com.advertpreneur.browser_companion';
 const TITLE='Advertpreneur · AI';
 let native=null,state={connected:false,paused:false,tabs:[]},nativeError='';
-let mapped=new Map(),badgeIds=new Set(),timer=null,reconciling=false,again=false;
+let mapped=new Map(),badgeIds=new Set(),timer=null,reconcileTask=null,again=false;
 let settings={groupTabs:true,pauseOnOpen:false};
 let groups={},seen={},session=null;
 const pending=new Map();
@@ -47,7 +47,8 @@ async function findGroup(windowId){
  delete groups[windowId];return null;
 }
 async function reconcile(){
- await ready;if(reconciling){again=true;return;}reconciling=true;
+ await ready;if(reconcileTask){again=true;return reconcileTask;}
+ reconcileTask=(async()=>{
  try{
   if(state.connected&&session!==state.session){session=state.session;seen={};}
   const all=state.connected?await chrome.debugger.getTargets():[];
@@ -80,13 +81,15 @@ async function reconcile(){
    }catch{/* Tab may have closed or moved; never fall back to URL matching. */}
   }
   await chrome.storage.session.set({groups,seen,session});
- }finally{reconciling=false;if(again){again=false;schedule();}}
+ }finally{reconcileTask=null;if(again){again=false;schedule();}}
+ })();
+ return reconcileTask;
 }
 async function getView(){
  await ready;connect();await reconcile();
  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
  const item=tab?mapped.get(tab.id):null;
- return {connected:state.connected,paused:state.paused,nativeError,settings,active:item||null,tabs:[...mapped.values()].filter(t=>!t.revoked)};
+ return {connected:state.connected,session:state.session||null,paused:state.paused,nativeError,settings,active:item||null,tabs:[...mapped.values()].filter(t=>!t.revoked)};
 }
 chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
  if(sender.id!==chrome.runtime.id||!sender.url?.startsWith(chrome.runtime.getURL('')))return false;
@@ -99,16 +102,21 @@ chrome.runtime.onMessage.addListener((message,sender,sendResponse)=>{
    await chrome.storage.local.set(settings);schedule();return await getView();
   }
   if(message.action==='viewTab'){
+   await reconcile();
+   if(message.session!==state.session)throw Error('Session changed; refresh and try again');
    const t=mapped.get(message.tabId);
-   if(!t||t.revoked)throw Error('Tab not managed');
+   if(!t||t.revoked||message.targetId!==t.targetId)throw Error('Tab changed; refresh and try again');
    await chrome.tabs.update(t.tabId,{active:true});
    // User explicitly requested this view; do not programmatically focus any other window.
    return await getView();
   }
   if(['takeover','release','pause','resume'].includes(message.action)){
+   if(message.session!==state.session)throw Error('Session changed; refresh and try again');
    if(['takeover','release'].includes(message.action)){
+    await reconcile();
     const t=mapped.get(message.tabId);
     if(!t||t.revoked)throw Error('Tab not managed');
+    if(message.targetId!==t.targetId||message.session!==state.session)throw Error('Tab changed; refresh and try again');
     await request(message.action,t.targetId);
    }else await request(message.action);
    return await getView();
